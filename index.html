@@ -7,7 +7,11 @@
     <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
 
     <script>
-      /* ---------- Clonado de modelos con esqueleto ---------- */
+      /* =====================================================================
+       *  UTILIDADES
+       * ===================================================================== */
+
+      // Clona un Object3D con esqueleto sin compartirlo (usa SkeletonUtils si existe)
       function cloneSkinned(source) {
         const THREE = AFRAME.THREE;
         if (THREE.SkeletonUtils && THREE.SkeletonUtils.clone) {
@@ -31,10 +35,218 @@
         return clone;
       }
 
-      /* ---------- Corral (valla circular) ---------- */
+      // Generador pseudoaleatorio con semilla (misma disposición en cada recarga)
+      function mulberry32(a) {
+        return function () {
+          a |= 0; a = (a + 0x6D2B79F5) | 0;
+          let t = Math.imul(a ^ (a >>> 15), 1 | a);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+
+      /* =====================================================================
+       *  COMPONENTE: building
+       *  Edificio placeholder hecho solo con cajas (paredes, techo a dos aguas,
+       *  puerta, ventanas, chimenea). Origen en el centro de la base,
+       *  puerta hacia +Z. Para reemplazarlo por un modelo real: quita el atributo
+       *  `building` de la entidad y pon `gltf-model="#tu-modelo"`.
+       * ===================================================================== */
+      AFRAME.registerComponent('building', {
+        schema: {
+          width:      { default: 8 },
+          depth:      { default: 5 },
+          height:     { default: 2.6 },
+          roofHeight: { default: 1.6 },
+          overhang:   { default: 0.3 },
+          wallColor:  { default: '#a9744f' },
+          roofColor:  { default: '#5b3a29' },
+          windows:    { default: 2 },    // ventanas por fila en fachada frontal/trasera
+          floors:     { default: 1 },    // filas de ventanas
+          chimney:    { default: true }
+        },
+
+        update() {
+          this.clear();
+          const THREE = AFRAME.THREE;
+          const d = this.data;
+          const group = new THREE.Group();
+          const disp = [];
+
+          const mat = (c) => {
+            const m = new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 });
+            disp.push(m); return m;
+          };
+          const box = (w, h, dp, m, x, y, z) => {
+            const g = new THREE.BoxGeometry(w, h, dp);
+            disp.push(g);
+            const mesh = new THREE.Mesh(g, m);
+            mesh.position.set(x, y, z);
+            group.add(mesh);
+            return mesh;
+          };
+
+          const wallM = mat(d.wallColor);
+          const roofM = mat(d.roofColor);
+          const doorM = mat('#4a2f1d');
+          const glassM = mat('#9fd3ff');
+          const chimM = mat('#7a7a7a');
+
+          // Paredes
+          box(d.width, d.height, d.depth, wallM, 0, d.height / 2, 0);
+
+          // Techo a dos aguas (prisma triangular)
+          const hw = d.width / 2 + d.overhang;
+          const rd = d.depth + 2 * d.overhang;
+          const shape = new THREE.Shape();
+          shape.moveTo(-hw, 0);
+          shape.lineTo(hw, 0);
+          shape.lineTo(0, d.roofHeight);
+          shape.closePath();
+          const roofGeo = new THREE.ExtrudeGeometry(shape, { depth: rd, bevelEnabled: false });
+          roofGeo.translate(0, 0, -rd / 2);
+          disp.push(roofGeo);
+          const roof = new THREE.Mesh(roofGeo, roofM);
+          roof.position.y = d.height;
+          group.add(roof);
+
+          // Puerta (cara +Z)
+          const doorW = Math.min(1.2, d.width * 0.2);
+          const doorH = Math.min(2.1, d.height * 0.8);
+          box(doorW, doorH, 0.1, doorM, 0, doorH / 2, d.depth / 2 + 0.02);
+
+          // Ventanas
+          const rowH = d.height / d.floors;
+          const winW = 0.9;
+          const winH = Math.min(0.9, rowH * 0.4);
+          for (let f = 0; f < d.floors; f++) {
+            const y = f * rowH + rowH * 0.58;
+            for (let i = 0; i < d.windows; i++) {
+              const x = ((i + 0.5) / d.windows - 0.5) * d.width;
+              const overDoor = (f === 0 && Math.abs(x) < doorW / 2 + winW / 2 + 0.1);
+              if (!overDoor) box(winW, winH, 0.1, glassM, x, y, d.depth / 2 + 0.02);
+              box(winW, winH, 0.1, glassM, x, y, -d.depth / 2 - 0.02);
+            }
+            box(0.1, winH, winW, glassM,  d.width / 2 + 0.02, y, 0);
+            box(0.1, winH, winW, glassM, -d.width / 2 - 0.02, y, 0);
+          }
+
+          // Chimenea
+          if (d.chimney) {
+            const h = d.roofHeight * 0.5 + 0.8;
+            box(0.5, h, 0.5, chimM, d.width / 4, d.height + h / 2, -d.depth / 4);
+          }
+
+          this.el.setObject3D('building', group);
+          this._disposables = disp;
+        },
+
+        clear() {
+          if (this.el.getObject3D('building')) this.el.removeObject3D('building');
+          (this._disposables || []).forEach(x => x.dispose());
+          this._disposables = [];
+        },
+
+        remove() { this.clear(); }
+      });
+
+      /* =====================================================================
+       *  COMPONENTE: tree-field
+       *  Dispersa árboles dentro de un rectángulo (centrado en la entidad),
+       *  sin que se toquen. Placeholder: tronco + 2 conos.
+       *  Para usar un modelo real: source: #entidad-con-gltf (oculta).
+       * ===================================================================== */
+      AFRAME.registerComponent('tree-field', {
+        schema: {
+          width:    { default: 9 },
+          depth:    { default: 18 },
+          count:    { default: 16 },
+          minDist:  { default: 2.4 },
+          scaleMin: { default: 0.8 },
+          scaleMax: { default: 1.4 },
+          seed:     { default: 7 },
+          source:   { type: 'selector' }   // opcional: modelo de árbol real
+        },
+
+        update() {
+          this.clear();
+          const src = this.data.source;
+          if (!src) { this.buildTrees(null); return; }
+          const go = () => this.buildTrees(src.getObject3D('mesh'));
+          if (src.getObject3D('mesh')) go();
+          else src.addEventListener('model-loaded', go, { once: true });
+        },
+
+        buildTrees(model) {
+          const THREE = AFRAME.THREE;
+          const d = this.data;
+          const rnd = mulberry32(d.seed);
+
+          // Posiciones sin solapar (rechazo)
+          const pts = [];
+          for (let tries = 0; pts.length < d.count && tries < d.count * 60; tries++) {
+            const x = (rnd() - 0.5) * d.width;
+            const z = (rnd() - 0.5) * d.depth;
+            if (pts.every(p => Math.hypot(p.x - x, p.z - z) >= d.minDist)) pts.push({ x, z });
+          }
+          if (pts.length < d.count) {
+            console.warn('[tree-field] solo caben ' + pts.length + ' de ' + d.count +
+              ' árboles. Reduce minDist/count o agranda el área.');
+          }
+
+          let trunkGeo, crownGeo1, crownGeo2, trunkMat, crownMat;
+          const disp = [];
+          if (!model) {
+            trunkGeo  = new THREE.CylinderGeometry(0.15, 0.22, 1.6, 6);
+            crownGeo1 = new THREE.ConeGeometry(1.2, 2.2, 8);
+            crownGeo2 = new THREE.ConeGeometry(0.9, 1.8, 8);
+            trunkMat  = new THREE.MeshStandardMaterial({ color: '#6b4a2b', roughness: 1 });
+            crownMat  = new THREE.MeshStandardMaterial({ color: '#2f7d3a', roughness: 0.9 });
+            disp.push(trunkGeo, crownGeo1, crownGeo2, trunkMat, crownMat);
+          }
+
+          const group = new THREE.Group();
+          pts.forEach(p => {
+            const s = d.scaleMin + rnd() * (d.scaleMax - d.scaleMin);
+            let tree;
+            if (model) {
+              tree = cloneSkinned(model);
+              tree.visible = true;
+            } else {
+              tree = new THREE.Group();
+              const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+              trunk.position.y = 0.8;
+              const c1 = new THREE.Mesh(crownGeo1, crownMat);
+              c1.position.y = 2.3;
+              const c2 = new THREE.Mesh(crownGeo2, crownMat);
+              c2.position.y = 3.4;
+              tree.add(trunk, c1, c2);
+            }
+            tree.position.set(p.x, 0, p.z);
+            tree.rotation.y = rnd() * Math.PI * 2;
+            tree.scale.setScalar(s);
+            group.add(tree);
+          });
+
+          this.el.setObject3D('trees', group);
+          this._disposables = disp;
+        },
+
+        clear() {
+          if (this.el.getObject3D('trees')) this.el.removeObject3D('trees');
+          (this._disposables || []).forEach(x => x.dispose());
+          this._disposables = [];
+        },
+
+        remove() { this.clear(); }
+      });
+
+      /* =====================================================================
+       *  COMPONENTE: corral (valla circular)
+       * ===================================================================== */
       AFRAME.registerComponent('corral', {
         schema: {
-          radius: { default: 6 },
+          radius: { default: 5.5 },
           height: { default: 1 },
           posts:  { default: 32 },
           color:  { default: '#8b5a2b' }
@@ -76,24 +288,30 @@
         remove() { this.clear(); }
       });
 
-      /* ---------- Rebaño con colisiones ---------- */
+      /* =====================================================================
+       *  COMPONENTE: flock (rebaño con colisiones)
+       *  Si se indica `corral: #id`, toma el radio de ese corral (así no puede
+       *  haber desajuste entre valla y rebaño).
+       * ===================================================================== */
       AFRAME.registerComponent('flock', {
         schema: {
           source:     { type: 'selector' },
+          corral:     { type: 'selector' },  // entidad con el componente corral
+          radius:     { default: 5.5 },      // se usa solo si no hay `corral`
           count:      { default: 20 },
-          radius:     { default: 6 },      // debe coincidir con el radio del corral
-          bodyRadius: { default: 0.5 },    // radio de colisión de una oveja (sin escalar)
+          bodyRadius: { default: 0.5 },      // radio de colisión de una oveja (sin escalar)
           scaleMin:   { default: 0.8 },
           scaleMax:   { default: 1.2 },
           speed:      { default: 0.6 },
           clip:       { default: '' },
-          faceOffset: { default: 0 },      // prueba 3.1416 si caminan hacia atrás
+          faceOffset: { default: 0 },        // prueba 3.1416 si caminan hacia atrás
           stuckTime:  { default: 12 },
-          debug:      { default: false }   // anillo rojo = círculo de colisión
+          debug:      { default: false }     // anillo rojo = círculo de colisión
         },
 
         init() {
           this.sheep = [];
+          this.R = this.data.radius;
 
           const src = this.data.source;
           if (!src) { console.error('[flock] source no encontrado'); return; }
@@ -113,6 +331,15 @@
           });
         },
 
+        getRadius() {
+          const c = this.data.corral;
+          if (c) {
+            if (c.components && c.components.corral) return c.components.corral.data.radius;
+            console.warn('[flock] la entidad `corral` no tiene el componente corral; uso radius=' + this.data.radius);
+          }
+          return this.data.radius;
+        },
+
         randomPoint(limit) {
           const a = Math.random() * Math.PI * 2;
           const r = Math.sqrt(Math.random()) * Math.max(limit, 0);
@@ -122,7 +349,7 @@
         spawnPoint(placed) {
           const d = this.data;
           const rMax = d.bodyRadius * d.scaleMax;
-          const limit = d.radius - rMax;
+          const limit = this.R - rMax;
           for (let t = 0; t < 40; t++) {
             const p = this.randomPoint(limit);
             if (placed.every(q => Math.hypot(q.x - p.x, q.z - p.z) > 2 * rMax)) return p;
@@ -133,14 +360,16 @@
         build(model) {
           const THREE = AFRAME.THREE;
           const d = this.data;
+          this.R = this.getRadius();
+
           const clips = model.animations || [];
           const clip = clips.find(c => c.name === d.clip) || clips[0];
-          console.log('[flock] clips en el GLB:', clips.map(c => c.name));
+          console.log('[flock] clips en el GLB:', clips.map(c => c.name), '| radio:', this.R);
 
-          const density = (d.count * Math.pow(d.bodyRadius * d.scaleMax, 2)) / (d.radius * d.radius);
+          const density = (d.count * Math.pow(d.bodyRadius * d.scaleMax, 2)) / (this.R * this.R);
           if (density > 0.4) {
             console.warn('[flock] corral muy lleno (' + (density * 100).toFixed(0) +
-              '% del área). Reduce count/bodyRadius o aumenta radius.');
+              '% del área). Reduce count/bodyRadius o aumenta el radio.');
           }
 
           let ringGeo = null, ringMat = null;
@@ -183,7 +412,7 @@
 
             this.sheep.push({
               obj, mixer, r,
-              target: this.randomPoint(d.radius - r),
+              target: this.randomPoint(this.R - r),
               speed: d.speed * (0.7 + Math.random() * 0.6),
               wait: Math.random() * 3,
               walk: 0
@@ -196,6 +425,7 @@
           const S = this.sheep;
           const n = S.length;
           if (!n) return;
+          const R = this.R;
           const dt = Math.min(dtMs, 100) / 1000;
 
           // 1) Movimiento voluntario
@@ -214,7 +444,7 @@
             if (dist < 0.3 || s.walk > d.stuckTime) {
               s.wait = 1 + Math.random() * 4;
               s.walk = 0;
-              s.target = this.randomPoint(d.radius - s.r);
+              s.target = this.randomPoint(R - s.r);
               continue;
             }
 
@@ -249,7 +479,7 @@
 
             for (let i = 0; i < n; i++) {
               const p = S[i].obj.position;
-              const lim = d.radius - S[i].r;
+              const lim = R - S[i].r;
               const dist = Math.hypot(p.x, p.z);
               if (dist > lim) {
                 const k = lim / dist;
@@ -271,6 +501,9 @@
 
     <a-scene cursor="rayOrigin: mouse" raycaster="objects: .clickable">
 
+      <!-- =================================================================
+           ASSETS
+           ================================================================= -->
       <a-assets>
         <a-asset-item id="silla" src="assets/models/silla.glb"></a-asset-item>
         <a-asset-item id="saco" src="assets/models/saco.glb"></a-asset-item>
@@ -281,70 +514,109 @@
         <audio id="sound-oveja" src="assets/audio/oveja.mp3" preload="auto"></audio>
       </a-assets>
 
-      <!-- Cámara (sin sonido propio ni camera-boundary, que no existe en A-Frame) -->
+      <!-- =================================================================
+           MAPA DE COMPOSICIÓN (vista cenital del boceto)
+             · Cruz negra = origen (0, 0): inicio del usuario
+             · Arriba del boceto = -Z (hacia donde mira el usuario) · derecha = +X
+             · Escala aplicada: 0.06 m por píxel (el boceto abarca ~40 m)
+
+             rojo     rebaño      centro (-10, -11)   radio 5.5
+             azul     cabaña      centro ( 11, -12)   8 x 5 m
+             verde    útiles      centro (8.2, -7.4)  zona de 6 x 3 m
+             celeste  árboles     centro (-15, 10.7)  9 x 18 m
+             morado   casa grande centro ( 12, 12.4)  10 x 8 m
+           ================================================================= -->
+
+      <!-- Usuario: inicia en el origen (la cruz) -->
       <a-entity camera="fov: 60" look-controls wasd-controls
-        position="1 1.3 3"
+        position="0 1.3 0"
         light="type: spot; color: #FFFFFF; intensity: 3; angle: 35; penumbra: 0.5; distance: 15">
       </a-entity>
 
-      <!-- Sonido ambiente (un solo punto de reproducción) -->
+      <!-- Sonido ambiente -->
       <a-entity id="ambiente"
         sound="src: #sound-ambiente; autoplay: true; loop: true; volume: 0.5; positional: false"></a-entity>
 
-      <!-- ===== Objetos originales ===== -->
-      <a-entity class="clickable" gltf-model="#silla"
-        position="-1.5 0 -3" rotation="0 35 0"
-        animation__enter="property: scale; to: 1.2 1.2 1.2; dur: 200; startEvents:mouseenter"
-        animation__leave="property: scale; to: 1 1 1; dur: 200; startEvents: mouseleave"
-        animation__click="property: rotation; from: 0 35 0; to: 0 395 0; dur: 1000; startEvents: click"
-      ></a-entity>
+      <!-- ===== ZONA ROJA: corral + rebaño =====
+           Las tres entidades comparten el mismo origen (el del grupo). -->
+      <a-entity id="zona-rebano" position="-10 0 -11">
+        <!-- Fuente del modelo: oculta y no clicable -->
+        <a-entity id="sheep-src" gltf-model="#oveja" visible="false"></a-entity>
 
-      <a-entity class="clickable" gltf-model="#saco"
-        position="2 0 4" rotation="0 35 0"
-        animation__enter="property: scale; to: 1.2 1.2 1.2; dur: 200; startEvents:mouseenter"
-        animation__leave="property: scale; to: 1 1 1; dur: 200; startEvents: mouseleave"
-        animation__click="property: rotation; from: 0 35 0; to: 0 395 0; dur: 1000; startEvents: click"
-      ></a-entity>
+        <a-entity id="valla" corral="radius: 5.5"></a-entity>
 
-      <!-- Oveja protagonista -->
+        <!-- El radio se toma de #valla. Pon debug: false al terminar de ajustar bodyRadius -->
+        <a-entity id="rebano" class="clickable"
+          flock="source: #sheep-src; corral: #valla; count: 20; bodyRadius: 0.5; speed: 0.6; debug: true"></a-entity>
+      </a-entity>
+
+      <!-- Sonido que se reposiciona en la oveja clicada -->
+      <a-entity id="snd-oveja" sound="src: #sound-oveja; positional: true"></a-entity>
+
+      <!-- Oveja protagonista (fuera del corral, frente al usuario) -->
       <a-entity class="clickable" gltf-model="#oveja"
-        position="-6 0 4" rotation="0 35 0"
+        position="-6 0 -4" rotation="0 35 0"
         animation__enter="property: scale; to: 1.2 1.2 1.2; dur: 200; startEvents:mouseenter"
         animation__leave="property: scale; to: 1 1 1; dur: 200; startEvents: mouseleave"
         sound="src: #sound-oveja; on: click; positional: true"
       ></a-entity>
 
-      <a-entity class="clickable" gltf-model="#balde"
-        position="2 0 2" rotation="0 35 0"
-        animation__enter="property: scale; to: 1.2 1.2 1.2; dur: 200; startEvents:mouseenter"
-        animation__leave="property: scale; to: 1 1 1; dur: 200; startEvents: mouseleave"
-        animation__click="property: rotation; from: 0 35 0; to: 0 395 0; dur: 1000; startEvents: click"
-      ></a-entity>
+      <!-- ===== ZONA AZUL: cabaña (placeholder de cubos) =====
+           Puerta hacia +Z (hacia el usuario). Para un modelo real:
+           reemplaza building="..." por gltf-model="#cabana". -->
+      <a-entity id="cabana" position="11 0 -12"
+        building="width: 8; depth: 5; height: 2.6; roofHeight: 1.6;
+                  wallColor: #a9744f; roofColor: #5b3a29; windows: 2; floors: 1; chimney: true"></a-entity>
 
-      <a-entity class="clickable" gltf-model="#barril"
-        position="5 0 2" rotation="0 35 0"
-        animation__enter="property: scale; to: 1.2 1.2 1.2; dur: 200; startEvents:mouseenter"
-        animation__leave="property: scale; to: 1 1 1; dur: 200; startEvents: mouseleave"
-      ></a-entity>
+      <!-- ===== ZONA VERDE: útiles de la granja =====
+           Separados 1.4 m en X; ajusta según el tamaño real de tus modelos. -->
+      <a-entity id="zona-utiles" position="8.2 0 -7.4">
 
-      <!-- ===== Corral + rebaño =====
-           IMPORTANTE: corral y rebaño con el MISMO radius y la MISMA position. -->
+        <a-entity class="clickable" gltf-model="#silla"
+          position="-2.1 0 0" rotation="0 35 0"
+          animation__enter="property: scale; to: 1.2 1.2 1.2; dur: 200; startEvents:mouseenter"
+          animation__leave="property: scale; to: 1 1 1; dur: 200; startEvents: mouseleave"
+          animation__click="property: rotation; from: 0 35 0; to: 0 395 0; dur: 1000; startEvents: click"
+        ></a-entity>
 
-      <!-- Fuente: oculta, sin clickable; solo aporta el modelo cargado -->
-      <a-entity id="sheep-src" gltf-model="#oveja" visible="false"></a-entity>
+        <a-entity class="clickable" gltf-model="#saco"
+          position="-0.7 0 0" rotation="0 35 0"
+          animation__enter="property: scale; to: 1.2 1.2 1.2; dur: 200; startEvents:mouseenter"
+          animation__leave="property: scale; to: 1 1 1; dur: 200; startEvents: mouseleave"
+          animation__click="property: rotation; from: 0 35 0; to: 0 395 0; dur: 1000; startEvents: click"
+        ></a-entity>
 
-      <!-- Valla -->
-      <a-entity corral="radius: 6" position="-8 0 -10"></a-entity>
+        <a-entity class="clickable" gltf-model="#balde"
+          position="0.7 0 0" rotation="0 35 0"
+          animation__enter="property: scale; to: 1.2 1.2 1.2; dur: 200; startEvents:mouseenter"
+          animation__leave="property: scale; to: 1 1 1; dur: 200; startEvents: mouseleave"
+          animation__click="property: rotation; from: 0 35 0; to: 0 395 0; dur: 1000; startEvents: click"
+        ></a-entity>
 
-      <!-- Rebaño (pon debug: false cuando termines de ajustar bodyRadius) -->
-      <a-entity id="rebano" class="clickable"
-        flock="source: #sheep-src; count: 20; radius: 6; bodyRadius: 0.5; speed: 0.6; debug: true"
-        position="-8 0 -10"></a-entity>
+        <a-entity class="clickable" gltf-model="#barril"
+          position="2.1 0 0" rotation="0 35 0"
+          animation__enter="property: scale; to: 1.2 1.2 1.2; dur: 200; startEvents:mouseenter"
+          animation__leave="property: scale; to: 1 1 1; dur: 200; startEvents: mouseleave"
+        ></a-entity>
 
-      <!-- Sonido que se reposiciona en la oveja clicada -->
-      <a-entity id="snd-oveja" sound="src: #sound-oveja; positional: true"></a-entity>
+      </a-entity>
 
-      <!-- ===== Entorno ===== -->
+      <!-- ===== ZONA CELESTE: árboles (placeholder: tronco + conos) =====
+           Para un modelo real: añade un <a-entity id="arbol-src" gltf-model="#arbol" visible="false">
+           y usa  tree-field="source: #arbol-src; ..." -->
+      <a-entity id="arboles" position="-15 0 10.7"
+        tree-field="width: 9; depth: 18; count: 16; minDist: 2.4; seed: 7"></a-entity>
+
+      <!-- ===== ZONA MORADA: casa grande (placeholder de cubos) =====
+           rotation 180° = la puerta mira hacia -Z (hacia el usuario).
+           Para un modelo real: reemplaza building="..." por gltf-model="#casa". -->
+      <a-entity id="casa-grande" position="12 0 12.4" rotation="0 180 0"
+        building="width: 10; depth: 8; height: 5.5; roofHeight: 3;
+                  wallColor: #e8dcc8; roofColor: #a23b2a; windows: 3; floors: 2; chimney: true"></a-entity>
+
+      <!-- =================================================================
+           ENTORNO
+           ================================================================= -->
       <a-plane rotation="-90 0 0" width="100" height="100" color="#78C8A4"></a-plane>
       <a-sky color="#87CEEB"></a-sky>
 
