@@ -4,7 +4,118 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Proyecto RXI</title>
+
+    <style>
+      /* ---------- HUD (mensajes en pantalla) ---------- */
+      #hud { position: fixed; inset: 0; pointer-events: none; z-index: 100;
+             font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #fff; }
+      #hud-estado { position: absolute; top: 12px; left: 12px; background: rgba(0,0,0,.55);
+                    padding: 8px 14px; border-radius: 8px; font-size: 14px; line-height: 1.7; }
+      #hud-toast { position: absolute; left: 50%; bottom: 36px; transform: translateX(-50%);
+                   width: max-content; max-width: min(680px, 90vw); background: rgba(0,0,0,.75);
+                   padding: 12px 20px; border-radius: 10px; font-size: 16px; line-height: 1.45;
+                   text-align: center; white-space: pre-line; opacity: 0; transition: opacity .3s; }
+      #hud-toast.visible { opacity: 1; }
+      #hud-modal { position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
+                   background: rgba(0,0,0,.55); pointer-events: auto; }
+      #hud-modal.visible { display: flex; }
+      .tarjeta { background: #f6efdc; color: #2b2118; width: min(520px, 90vw); padding: 24px 28px;
+                 border-radius: 12px; box-shadow: 0 10px 40px rgba(0,0,0,.45); }
+      .tarjeta h2 { margin: 0 0 14px; font-size: 22px; }
+      .tarjeta p { margin: 0 0 20px; line-height: 1.55; white-space: pre-line; font-size: 16px; }
+      .tarjeta button { background: #8b5a2b; color: #fff; border: 0; border-radius: 8px; padding: 10px 20px;
+                        font-size: 15px; cursor: pointer; }
+      .tarjeta button:hover { background: #a06b35; }
+      #hud-debug { position: absolute; left: 12px; bottom: 12px; background: rgba(0,0,0,.5); padding: 4px 10px;
+                   border-radius: 6px; font: 12px/1.4 monospace; }
+    </style>
+
     <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
+
+    <!-- =====================================================================
+         ★ AJUSTES DEL JUEGO Y MENSAJES  (edita aquí; no hace falta tocar nada más)
+         ===================================================================== -->
+    <script>
+      const CONFIG = {
+        debug: true,                 // true = atajos: L (lobo ya) y R (reiniciar) + panel de depuración
+        intentosFalsosMax: 3,        // falsas alarmas toleradas; tras la última, los aldeanos ya no acuden
+        mostrarContadorFalsas: true, // muestra "Falsas alarmas: x/3" en pantalla
+        tiempoLlegadaAldeanos: 6,    // s desde que llamas hasta que los aldeanos llegan
+        distanciaNota: 6,            // m máximos para leer la nota
+        distanciaPuerta: 8,          // m máximos para llamar desde la puerta
+        duracionMensaje: 6,          // s que se muestra cada mensaje flotante
+        retardoFinal: 2.5,           // s entre el desenlace y la tarjeta final
+
+        lobo: {
+          aparicionMin: 40,          // s (tras leer la nota) mínimo para que aparezca el lobo
+          aparicionMax: 80,          // s (tras leer la nota) máximo
+          velocidad: 1.2,            // m/s al acercarse al rebaño
+          velocidadHuida: 3.5,       // m/s cuando huye
+          pausaComer: 3              // s que tarda en comerse cada oveja
+        }
+      };
+
+      /* Los textos admiten saltos de línea (\n) y variables entre llaves:
+         {n} {max} {salvadas} {total} {perdidas}                                  */
+      const MENSAJES = {
+
+        // ---- Nota de la mesa (tarjeta que se abre al hacer clic en la nota) ----
+        nota: {
+          titulo: 'Nota para Pedrito',
+          texto:
+            'Pedrito:\n\n' +
+            'Esta tarde estás a cargo de cuidar el rebaño. No pierdas de vista a las ovejas.\n\n' +
+            'Si aparece el lobo, corre a la casa grande y avisa a los aldeanos: ellos vendrán a ayudarte.',
+          botonInicio: 'Entendido, comenzar la tarde',
+          botonCerrar: 'Cerrar'
+        },
+
+        inicioTarde: 'La tarde comienza. Cuida el rebaño y explora los alrededores.',
+
+        // ---- Avisos de interacción ----
+        notaMuyLejos:      'Acércate a la mesa para leer la nota.',
+        puertaAntesDeNota: 'Antes de nada, lee la nota que está sobre la mesa, frente a la cabaña.',
+        puertaMuyLejos:    'Estás muy lejos de la puerta. Acércate a la casa grande para llamar a los aldeanos.',
+
+        // ---- Lobo ----
+        loboAparece: '¡Un lobo se acerca al rebaño!',
+
+        // ---- Aldeanos ----
+        aldeanosEnCamino: 'Gritas pidiendo ayuda. Los aldeanos dejan lo que hacen y corren hacia la granja…',
+        yaVienen:         'Los aldeanos ya vienen en camino.',
+        falsaAlarma: [    // uno por cada falsa alarma (1.ª, 2.ª, 3.ª…)
+          'Los aldeanos llegan corriendo, pero no hay ningún lobo.\n“Pedrito, ¡no nos asustes así!”\n(Falsa alarma {n} de {max})',
+          '“¡Otra vez, Pedrito! Estábamos trabajando…” Los aldeanos regresan molestos.\n(Falsa alarma {n} de {max})',
+          '“¡Basta! Si vuelves a llamarnos, no vendremos.” Los aldeanos se marchan muy enojados.\n(Falsa alarma {n} de {max})'
+        ],
+        aldeanosIgnoran: 'Los aldeanos oyen tus gritos, pero ya no confían en ti. Nadie viene.',
+
+        // ---- Finales ----
+        victoria: {
+          toast:  '¡Los aldeanos llegaron y el lobo huye!',
+          titulo: '¡Lo lograste, Pedrito!',
+          texto:  'Los aldeanos llegaron a tiempo y ahuyentaron al lobo. Salvaste a {salvadas} de {total} ovejas.',
+          conPerdidas: '\n\nLamentablemente, el lobo alcanzó a llevarse {perdidas}.',
+          cierre: '\n\nLos aldeanos acudieron porque confiaron en tu palabra.'
+        },
+
+        derrota: {
+          titulo: 'El lobo se comió al rebaño',
+          // Se elige una según lo ocurrido:
+          noCreyeron:
+            'Gritaste “¡lobo!” cuando no había lobo, y los aldeanos dejaron de creerte. Cuando el lobo de verdad llegó, nadie vino.\n\n' +
+            'Nadie le cree a quien miente, ni siquiera cuando dice la verdad.',
+          sinAviso:
+            'El lobo llegó y no pediste ayuda a tiempo. El rebaño se quedó solo frente al peligro.\n\n' +
+            'Cuidar de otros también significa pedir ayuda cuando hace falta.',
+          tarde:
+            'Pediste ayuda, pero los aldeanos llegaron cuando ya no quedaba nada que salvar.\n\n' +
+            'La ayuda sirve más cuando se pide a tiempo.'
+        },
+
+        boton: { reiniciar: 'Volver a intentar' }
+      };
+    </script>
 
     <script>
       /* =====================================================================
@@ -45,12 +156,86 @@
         };
       }
 
+      // Sustituye {variables} dentro de un texto
+      function fmt(texto, vars) {
+        return String(texto).replace(/\{(\w+)\}/g, (m, k) => (vars && k in vars) ? vars[k] : m);
+      }
+
+      // Edificio placeholder de cajas. Origen = centro de la base, puerta hacia +Z.
+      // `disp` recibe geometrías/materiales para liberarlos después.
+      function makeBuilding(d, disp) {
+        const THREE = AFRAME.THREE;
+        const group = new THREE.Group();
+
+        const mat = (c) => {
+          const m = new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 });
+          disp.push(m); return m;
+        };
+        const box = (w, h, dp, m, x, y, z) => {
+          const g = new THREE.BoxGeometry(w, h, dp);
+          disp.push(g);
+          const mesh = new THREE.Mesh(g, m);
+          mesh.position.set(x, y, z);
+          group.add(mesh);
+          return mesh;
+        };
+
+        const wallM = mat(d.wallColor);
+        const roofM = mat(d.roofColor);
+        const doorM = mat('#4a2f1d');
+        const glassM = mat('#9fd3ff');
+        const chimM = mat('#7a7a7a');
+
+        // Paredes
+        box(d.width, d.height, d.depth, wallM, 0, d.height / 2, 0);
+
+        // Techo a dos aguas (prisma triangular)
+        const hw = d.width / 2 + d.overhang;
+        const rd = d.depth + 2 * d.overhang;
+        const shape = new THREE.Shape();
+        shape.moveTo(-hw, 0);
+        shape.lineTo(hw, 0);
+        shape.lineTo(0, d.roofHeight);
+        shape.closePath();
+        const roofGeo = new THREE.ExtrudeGeometry(shape, { depth: rd, bevelEnabled: false });
+        roofGeo.translate(0, 0, -rd / 2);
+        disp.push(roofGeo);
+        const roof = new THREE.Mesh(roofGeo, roofM);
+        roof.position.y = d.height;
+        group.add(roof);
+
+        // Puerta (cara +Z)
+        const doorW = Math.min(1.2, d.width * 0.2);
+        const doorH = Math.min(2.1, d.height * 0.8);
+        box(doorW, doorH, 0.1, doorM, 0, doorH / 2, d.depth / 2 + 0.02);
+
+        // Ventanas
+        const rowH = d.height / d.floors;
+        const winW = 0.9;
+        const winH = Math.min(0.9, rowH * 0.4);
+        for (let f = 0; f < d.floors; f++) {
+          const y = f * rowH + rowH * 0.58;
+          for (let i = 0; i < d.windows; i++) {
+            const x = ((i + 0.5) / d.windows - 0.5) * d.width;
+            const overDoor = (f === 0 && Math.abs(x) < doorW / 2 + winW / 2 + 0.1);
+            if (!overDoor) box(winW, winH, 0.1, glassM, x, y, d.depth / 2 + 0.02);
+            box(winW, winH, 0.1, glassM, x, y, -d.depth / 2 - 0.02);
+          }
+          box(0.1, winH, winW, glassM,  d.width / 2 + 0.02, y, 0);
+          box(0.1, winH, winW, glassM, -d.width / 2 - 0.02, y, 0);
+        }
+
+        // Chimenea
+        if (d.chimney) {
+          const h = d.roofHeight * 0.5 + 0.8;
+          box(0.5, h, 0.5, chimM, d.width / 4, d.height + h / 2, -d.depth / 4);
+        }
+        return group;
+      }
+
       /* =====================================================================
-       *  COMPONENTE: building
-       *  Edificio placeholder hecho solo con cajas (paredes, techo a dos aguas,
-       *  puerta, ventanas, chimenea). Origen en el centro de la base,
-       *  puerta hacia +Z. Para reemplazarlo por un modelo real: quita el atributo
-       *  `building` de la entidad y pon `gltf-model="#tu-modelo"`.
+       *  COMPONENTE: building  (cabaña / casa grande placeholder)
+       *  Para un modelo real: quita `building` y pon gltf-model="#tu-modelo".
        * ===================================================================== */
       AFRAME.registerComponent('building', {
         schema: {
@@ -61,83 +246,15 @@
           overhang:   { default: 0.3 },
           wallColor:  { default: '#a9744f' },
           roofColor:  { default: '#5b3a29' },
-          windows:    { default: 2 },    // ventanas por fila en fachada frontal/trasera
-          floors:     { default: 1 },    // filas de ventanas
+          windows:    { default: 2 },
+          floors:     { default: 1 },
           chimney:    { default: true }
         },
 
         update() {
           this.clear();
-          const THREE = AFRAME.THREE;
-          const d = this.data;
-          const group = new THREE.Group();
           const disp = [];
-
-          const mat = (c) => {
-            const m = new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 });
-            disp.push(m); return m;
-          };
-          const box = (w, h, dp, m, x, y, z) => {
-            const g = new THREE.BoxGeometry(w, h, dp);
-            disp.push(g);
-            const mesh = new THREE.Mesh(g, m);
-            mesh.position.set(x, y, z);
-            group.add(mesh);
-            return mesh;
-          };
-
-          const wallM = mat(d.wallColor);
-          const roofM = mat(d.roofColor);
-          const doorM = mat('#4a2f1d');
-          const glassM = mat('#9fd3ff');
-          const chimM = mat('#7a7a7a');
-
-          // Paredes
-          box(d.width, d.height, d.depth, wallM, 0, d.height / 2, 0);
-
-          // Techo a dos aguas (prisma triangular)
-          const hw = d.width / 2 + d.overhang;
-          const rd = d.depth + 2 * d.overhang;
-          const shape = new THREE.Shape();
-          shape.moveTo(-hw, 0);
-          shape.lineTo(hw, 0);
-          shape.lineTo(0, d.roofHeight);
-          shape.closePath();
-          const roofGeo = new THREE.ExtrudeGeometry(shape, { depth: rd, bevelEnabled: false });
-          roofGeo.translate(0, 0, -rd / 2);
-          disp.push(roofGeo);
-          const roof = new THREE.Mesh(roofGeo, roofM);
-          roof.position.y = d.height;
-          group.add(roof);
-
-          // Puerta (cara +Z)
-          const doorW = Math.min(1.2, d.width * 0.2);
-          const doorH = Math.min(2.1, d.height * 0.8);
-          box(doorW, doorH, 0.1, doorM, 0, doorH / 2, d.depth / 2 + 0.02);
-
-          // Ventanas
-          const rowH = d.height / d.floors;
-          const winW = 0.9;
-          const winH = Math.min(0.9, rowH * 0.4);
-          for (let f = 0; f < d.floors; f++) {
-            const y = f * rowH + rowH * 0.58;
-            for (let i = 0; i < d.windows; i++) {
-              const x = ((i + 0.5) / d.windows - 0.5) * d.width;
-              const overDoor = (f === 0 && Math.abs(x) < doorW / 2 + winW / 2 + 0.1);
-              if (!overDoor) box(winW, winH, 0.1, glassM, x, y, d.depth / 2 + 0.02);
-              box(winW, winH, 0.1, glassM, x, y, -d.depth / 2 - 0.02);
-            }
-            box(0.1, winH, winW, glassM,  d.width / 2 + 0.02, y, 0);
-            box(0.1, winH, winW, glassM, -d.width / 2 - 0.02, y, 0);
-          }
-
-          // Chimenea
-          if (d.chimney) {
-            const h = d.roofHeight * 0.5 + 0.8;
-            box(0.5, h, 0.5, chimM, d.width / 4, d.height + h / 2, -d.depth / 4);
-          }
-
-          this.el.setObject3D('building', group);
+          this.el.setObject3D('building', makeBuilding(this.data, disp));
           this._disposables = disp;
         },
 
@@ -151,10 +268,147 @@
       });
 
       /* =====================================================================
+       *  COMPONENTE: village  (villa de fondo: casas placeholder en rejilla)
+       *  Las casas miran hacia -Z (hacia el usuario). Centrada en la entidad.
+       * ===================================================================== */
+      AFRAME.registerComponent('village', {
+        schema: {
+          width:       { default: 44 },
+          depth:       { default: 14 },
+          cols:        { default: 5 },
+          rows:        { default: 2 },
+          plazaRadius: { default: 3.5 },
+          seed:        { default: 11 }
+        },
+
+        update() {
+          this.clear();
+          const THREE = AFRAME.THREE;
+          const d = this.data;
+          const rnd = mulberry32(d.seed);
+          const disp = [];
+          const group = new THREE.Group();
+
+          const walls = ['#e6d5b8', '#d9c2a0', '#c9a98a', '#e8e0d0', '#bfae98'];
+          const roofs = ['#a23b2a', '#7b3f2e', '#5b3a29', '#8a4b2a', '#6b2f2f'];
+          const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
+
+          const cw = d.width / d.cols;
+          const rz = d.rows > 1 ? d.depth / (d.rows - 1) : 0;
+          for (let r = 0; r < d.rows; r++) {
+            for (let c = 0; c < d.cols; c++) {
+              const x = (c + 0.5) * cw - d.width / 2 + (rnd() - 0.5) * 1.5;
+              const z = (d.rows > 1 ? r * rz - d.depth / 2 : 0) + (rnd() - 0.5) * 1.5;
+              const house = makeBuilding({
+                width: 4.5 + rnd() * 2,
+                depth: 4 + rnd() * 1.6,
+                height: 2.6 + rnd() * 0.8,
+                roofHeight: 1.4 + rnd() * 0.7,
+                overhang: 0.3,
+                wallColor: pick(walls),
+                roofColor: pick(roofs),
+                windows: 2, floors: 1,
+                chimney: rnd() > 0.4
+              }, disp);
+              house.position.set(x, 0, z);
+              house.rotation.y = Math.PI + (rnd() - 0.5) * 0.5;
+              group.add(house);
+            }
+          }
+
+          // Plaza central
+          const plazaGeo = new THREE.CylinderGeometry(d.plazaRadius, d.plazaRadius, 0.05, 24);
+          const plazaMat = new THREE.MeshStandardMaterial({ color: '#cdbd9a', roughness: 1 });
+          disp.push(plazaGeo, plazaMat);
+          const plaza = new THREE.Mesh(plazaGeo, plazaMat);
+          plaza.position.y = 0.025;
+          group.add(plaza);
+
+          this.el.setObject3D('village', group);
+          this._disposables = disp;
+        },
+
+        clear() {
+          if (this.el.getObject3D('village')) this.el.removeObject3D('village');
+          (this._disposables || []).forEach(x => x.dispose());
+          this._disposables = [];
+        },
+
+        remove() { this.clear(); }
+      });
+
+      /* =====================================================================
+       *  COMPONENTE: mountains  (anillo de montañas low-poly alrededor)
+       * ===================================================================== */
+      AFRAME.registerComponent('mountains', {
+        schema: {
+          count:       { default: 48 },
+          innerRadius: { default: 78 },
+          outerRadius: { default: 125 },
+          minHeight:   { default: 18 },
+          maxHeight:   { default: 60 },
+          snowFrom:    { default: 0.6 },    // fracción de altura a partir de la cual lleva nieve
+          color:       { default: '#6f8a78' },
+          snowColor:   { default: '#f3f6f8' },
+          seed:        { default: 21 }
+        },
+
+        update() {
+          this.clear();
+          const THREE = AFRAME.THREE;
+          const d = this.data;
+          const rnd = mulberry32(d.seed);
+          const disp = [];
+          const group = new THREE.Group();
+
+          const snowMat = new THREE.MeshStandardMaterial({ color: d.snowColor, roughness: 1, flatShading: true });
+          disp.push(snowMat);
+          const base = new THREE.Color(d.color);
+
+          for (let i = 0; i < d.count; i++) {
+            const ang = ((i + (rnd() - 0.5) * 0.8) / d.count) * Math.PI * 2;
+            const rad = d.innerRadius + rnd() * (d.outerRadius - d.innerRadius);
+            const h = d.minHeight + Math.pow(rnd(), 1.4) * (d.maxHeight - d.minHeight);
+            const br = h * (0.75 + rnd() * 0.5);
+            const seg = 5 + Math.floor(rnd() * 3);
+
+            const geo = new THREE.ConeGeometry(br, h, seg, 1);
+            const col = base.clone().offsetHSL((rnd() - 0.5) * 0.03, 0, (rnd() - 0.5) * 0.12);
+            const mat = new THREE.MeshStandardMaterial({ color: col, roughness: 1, flatShading: true });
+            disp.push(geo, mat);
+
+            const m = new THREE.Mesh(geo, mat);
+            m.position.set(Math.cos(ang) * rad, h / 2, Math.sin(ang) * rad);
+            m.rotation.y = rnd() * Math.PI;
+            group.add(m);
+
+            if (h > d.minHeight + (d.maxHeight - d.minHeight) * d.snowFrom) {
+              const capH = h * 0.34;
+              const capR = br * (capH / h) * 1.03;
+              const capGeo = new THREE.ConeGeometry(capR, capH, seg, 1);
+              disp.push(capGeo);
+              const cap = new THREE.Mesh(capGeo, snowMat);
+              cap.position.set(m.position.x, h - capH / 2, m.position.z);
+              cap.rotation.y = m.rotation.y;
+              group.add(cap);
+            }
+          }
+
+          this.el.setObject3D('mountains', group);
+          this._disposables = disp;
+        },
+
+        clear() {
+          if (this.el.getObject3D('mountains')) this.el.removeObject3D('mountains');
+          (this._disposables || []).forEach(x => x.dispose());
+          this._disposables = [];
+        },
+
+        remove() { this.clear(); }
+      });
+
+      /* =====================================================================
        *  COMPONENTE: tree-field
-       *  Dispersa árboles dentro de un rectángulo (centrado en la entidad),
-       *  sin que se toquen. Placeholder: tronco + 2 conos.
-       *  Para usar un modelo real: source: #entidad-con-gltf (oculta).
        * ===================================================================== */
       AFRAME.registerComponent('tree-field', {
         schema: {
@@ -182,7 +436,6 @@
           const d = this.data;
           const rnd = mulberry32(d.seed);
 
-          // Posiciones sin solapar (rechazo)
           const pts = [];
           for (let tries = 0; pts.length < d.count && tries < d.count * 60; tries++) {
             const x = (rnd() - 0.5) * d.width;
@@ -290,28 +543,33 @@
 
       /* =====================================================================
        *  COMPONENTE: flock (rebaño con colisiones)
-       *  Si se indica `corral: #id`, toma el radio de ese corral (así no puede
-       *  haber desajuste entre valla y rebaño).
+       *  Novedades: respawn(), setPanic(), nearestSheep(), removeSheep()
+       *  (los usa el lobo y el juego).
        * ===================================================================== */
       AFRAME.registerComponent('flock', {
         schema: {
           source:     { type: 'selector' },
-          corral:     { type: 'selector' },  // entidad con el componente corral
-          radius:     { default: 5.5 },      // se usa solo si no hay `corral`
+          corral:     { type: 'selector' },
+          radius:     { default: 5.5 },
           count:      { default: 20 },
-          bodyRadius: { default: 0.5 },      // radio de colisión de una oveja (sin escalar)
+          bodyRadius: { default: 0.5 },
           scaleMin:   { default: 0.8 },
           scaleMax:   { default: 1.2 },
           speed:      { default: 0.6 },
           clip:       { default: '' },
-          faceOffset: { default: 0 },        // prueba 3.1416 si caminan hacia atrás
+          faceOffset: { default: 0 },
           stuckTime:  { default: 12 },
-          debug:      { default: false }     // anillo rojo = círculo de colisión
+          debug:      { default: false }
         },
 
         init() {
           this.sheep = [];
           this.R = this.data.radius;
+          this.speedMul = 1;
+          this.ready = false;
+          this._model = null;
+          this._ring = null;
+          this._v = new AFRAME.THREE.Vector3();
 
           const src = this.data.source;
           if (!src) { console.error('[flock] source no encontrado'); return; }
@@ -360,6 +618,7 @@
         build(model) {
           const THREE = AFRAME.THREE;
           const d = this.data;
+          this._model = model;
           this.R = this.getRadius();
 
           const clips = model.animations || [];
@@ -376,6 +635,7 @@
           if (d.debug) {
             ringGeo = new THREE.RingGeometry(d.bodyRadius - 0.03, d.bodyRadius, 32);
             ringMat = new THREE.MeshBasicMaterial({ color: 0xff3333, side: THREE.DoubleSide });
+            this._ring = { geo: ringGeo, mat: ringMat };
           }
 
           const placed = [];
@@ -400,7 +660,8 @@
               obj.add(ring);
             }
 
-            this.el.setObject3D('sheep' + i, obj);
+            const key = 'sheep' + i;
+            this.el.setObject3D(key, obj);
 
             let mixer = null;
             if (clip) {
@@ -411,13 +672,53 @@
             }
 
             this.sheep.push({
-              obj, mixer, r,
+              key, obj, mixer, r,
               target: this.randomPoint(this.R - r),
               speed: d.speed * (0.7 + Math.random() * 0.6),
               wait: Math.random() * 3,
               walk: 0
             });
           }
+          this.ready = true;
+        },
+
+        /* ---- API para el lobo y el juego ---- */
+
+        // Oveja más cercana a un punto del MUNDO. Devuelve {sheep, x, z, dist} o null.
+        nearestSheep(wx, wz) {
+          const v = this._v;
+          let best = null, bd = Infinity;
+          for (const s of this.sheep) {
+            s.obj.getWorldPosition(v);
+            const dist = Math.hypot(v.x - wx, v.z - wz);
+            if (dist < bd) { bd = dist; best = { sheep: s, x: v.x, z: v.z, dist }; }
+          }
+          return best;
+        },
+
+        // Quita una oveja; devuelve cuántas quedan
+        removeSheep(entry) {
+          const i = this.sheep.indexOf(entry);
+          if (i !== -1) {
+            this.el.removeObject3D(entry.key);
+            this.sheep.splice(i, 1);
+          }
+          return this.sheep.length;
+        },
+
+        // Pánico: las ovejas se mueven más rápido y descansan menos
+        setPanic(on) { this.speedMul = on ? 2.2 : 1; },
+
+        clearSheep() {
+          this.sheep.forEach(s => this.el.removeObject3D(s.key));
+          this.sheep.length = 0;
+          if (this._ring) { this._ring.geo.dispose(); this._ring.mat.dispose(); this._ring = null; }
+        },
+
+        respawn() {
+          this.clearSheep();
+          this.speedMul = 1;
+          if (this._model) this.build(this._model);
         },
 
         tick(time, dtMs) {
@@ -427,13 +728,14 @@
           if (!n) return;
           const R = this.R;
           const dt = Math.min(dtMs, 100) / 1000;
+          const mul = this.speedMul;
 
           // 1) Movimiento voluntario
           for (let i = 0; i < n; i++) {
             const s = S[i];
             if (s.mixer) s.mixer.update(dt);
 
-            if (s.wait > 0) { s.wait -= dt; continue; }
+            if (s.wait > 0) { s.wait -= dt * mul; continue; }
 
             const o = s.obj;
             const dx = s.target.x - o.position.x;
@@ -452,8 +754,8 @@
             diff = Math.atan2(Math.sin(diff), Math.cos(diff));
             o.rotation.y += diff * Math.min(1, dt * 4);
 
-            o.position.x += (dx / dist) * s.speed * dt;
-            o.position.z += (dz / dist) * s.speed * dt;
+            o.position.x += (dx / dist) * s.speed * mul * dt;
+            o.position.z += (dz / dist) * s.speed * mul * dt;
           }
 
           // 2) Colisiones: oveja-oveja y valla (la valla va última y siempre gana)
@@ -490,16 +792,471 @@
           }
         },
 
-        remove() {
-          for (let i = 0; i < this.sheep.length; i++) this.el.removeObject3D('sheep' + i);
-          this.sheep.length = 0;
+        remove() { this.clearSheep(); }
+      });
+
+      /* =====================================================================
+       *  COMPONENTE: lobo
+       *  Placeholder de cajas. Aparece en la posición de la entidad, va hacia la
+       *  oveja más cercana y se la come. Eventos: lobo-comio, lobo-termino, lobo-huyo.
+       *  Para un modelo real: lobo="placeholder: false" + gltf-model="#lobo"
+       *  (el frente del modelo debe mirar a +Z; si no, ajusta faceOffset).
+       * ===================================================================== */
+      AFRAME.registerComponent('lobo', {
+        schema: {
+          flock:          { default: '#rebano' },
+          velocidad:      { default: 1.2 },
+          velocidadHuida: { default: 3.5 },
+          pausaComer:     { default: 3 },
+          escala:         { default: 1.3 },
+          placeholder:    { default: true },
+          faceOffset:     { default: 0 }
+        },
+
+        init() {
+          this.fase = 'oculto';       // oculto | cazando | huyendo | saciado
+          this.home = this.el.object3D.position.clone();
+          this.pausa = 0;
+          this.victima = null;
+          this._flockEl = null;
+          this.el.object3D.visible = false;
+        },
+
+        update() {
+          this.clearPlaceholder();
+          if (this.data.placeholder) this.buildPlaceholder();
+        },
+
+        buildPlaceholder() {
+          const THREE = AFRAME.THREE;
+          const g = new THREE.Group();
+          const disp = [];
+          const mat = (c) => {
+            const m = new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 });
+            disp.push(m); return m;
+          };
+          const box = (w, h, dp, m, x, y, z) => {
+            const geo = new THREE.BoxGeometry(w, h, dp);
+            disp.push(geo);
+            const me = new THREE.Mesh(geo, m);
+            me.position.set(x, y, z);
+            g.add(me);
+            return me;
+          };
+          const fur = mat('#4a4a52');
+          const dark = mat('#2d2d33');
+          const eye = new THREE.MeshBasicMaterial({ color: 0xff3b30 });
+          disp.push(eye);
+
+          box(0.5, 0.45, 1.1, fur, 0, 0.65, 0);            // cuerpo
+          box(0.36, 0.34, 0.4, fur, 0, 0.82, 0.72);        // cabeza
+          box(0.18, 0.15, 0.28, dark, 0, 0.74, 1.02);      // hocico
+          box(0.07, 0.14, 0.07, dark, -0.12, 1.06, 0.66);  // orejas
+          box(0.07, 0.14, 0.07, dark, 0.12, 1.06, 0.66);
+          box(0.05, 0.05, 0.03, eye, -0.1, 0.88, 0.93);    // ojos
+          box(0.05, 0.05, 0.03, eye, 0.1, 0.88, 0.93);
+          [[-0.17, 0.4], [0.17, 0.4], [-0.17, -0.4], [0.17, -0.4]]
+            .forEach(([x, z]) => box(0.13, 0.44, 0.13, dark, x, 0.22, z));   // patas
+          const tail = box(0.12, 0.12, 0.55, fur, 0, 0.7, -0.75);            // cola
+          tail.rotation.x = 0.5;
+
+          g.scale.setScalar(this.data.escala);
+          this.el.setObject3D('placeholder', g);
+          this._disp = disp;
+        },
+
+        clearPlaceholder() {
+          if (this.el.getObject3D('placeholder')) this.el.removeObject3D('placeholder');
+          (this._disp || []).forEach(x => x.dispose());
+          this._disp = [];
+        },
+
+        getFlock() {
+          if (!this._flockEl) this._flockEl = document.querySelector(this.data.flock);
+          return this._flockEl && this._flockEl.components.flock;
+        },
+
+        estaActivo() { return this.fase === 'cazando'; },
+
+        aparecer() {
+          if (!this.homeFijado) {            // posición de aparición = la que tiene la entidad en el HTML
+            this.home.copy(this.el.object3D.position);
+            this.homeFijado = true;
+          }
+          this.el.object3D.position.copy(this.home);
+          this.el.object3D.visible = true;
+          this.fase = 'cazando';
+          this.pausa = 0;
+          this.victima = null;
+        },
+
+        huir() {
+          if (this.fase === 'oculto') return;
+          if (this.victima) this.victima.wait = 0;
+          this.victima = null;
+          this.pausa = 0;
+          this.fase = 'huyendo';
+        },
+
+        ocultar() {
+          if (this.victima) this.victima.wait = 0;
+          this.victima = null;
+          this.fase = 'oculto';
+          this.el.object3D.visible = false;
+        },
+
+        tick(time, dtMs) {
+          if (this.fase === 'oculto' || this.fase === 'saciado') return;
+          const dt = Math.min(dtMs, 100) / 1000;
+          const o = this.el.object3D;
+          const pos = o.position;
+          let tx, tz, v;
+
+          if (this.fase === 'cazando') {
+            const fk = this.getFlock();
+            if (!fk) return;
+
+            if (this.pausa > 0) {              // comiendo
+              this.pausa -= dt;
+              if (this.pausa <= 0) {
+                const restantes = fk.removeSheep(this.victima);
+                this.victima = null;
+                this.el.emit('lobo-comio', { restantes });
+                if (restantes === 0) { this.fase = 'saciado'; this.el.emit('lobo-termino'); }
+              }
+              return;
+            }
+
+            const info = fk.nearestSheep(pos.x, pos.z);
+            if (!info) { this.fase = 'saciado'; this.el.emit('lobo-termino'); return; }
+
+            if (info.dist < 1.1) {             // alcanzó a una oveja: se queda a comérsela
+              this.pausa = this.data.pausaComer;
+              this.victima = info.sheep;
+              info.sheep.wait = 999;           // la oveja queda paralizada
+              return;
+            }
+            tx = info.x; tz = info.z; v = this.data.velocidad;
+          } else {                             // huyendo
+            tx = this.home.x; tz = this.home.z; v = this.data.velocidadHuida;
+            if (Math.hypot(tx - pos.x, tz - pos.z) < 1) {
+              this.ocultar();
+              this.el.emit('lobo-huyo');
+              return;
+            }
+          }
+
+          const dx = tx - pos.x;
+          const dz = tz - pos.z;
+          const dist = Math.hypot(dx, dz) || 1;
+          const step = Math.min(v * dt, dist);
+          pos.x += (dx / dist) * step;
+          pos.z += (dz / dist) * step;
+
+          let diff = Math.atan2(dx, dz) + this.data.faceOffset - o.rotation.y;
+          diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+          o.rotation.y += diff * Math.min(1, dt * 6);
+        },
+
+        remove() { this.clearPlaceholder(); }
+      });
+
+      /* =====================================================================
+       *  COMPONENTE: pedrito-game  (lógica de la fábula + HUD)
+       *  Estados: inicio → jugando → final.
+       *  Los números están en CONFIG y los textos en MENSAJES (arriba).
+       * ===================================================================== */
+      AFRAME.registerComponent('pedrito-game', {
+        schema: {
+          lobo:    { default: '#lobo' },
+          flock:   { default: '#rebano' },
+          puerta:  { default: '#puerta-casa' },
+          mesa:    { default: '#mesa' },
+          jugador: { default: '#jugador' }
+        },
+
+        init() {
+          this.estado = 'inicio';
+          this.falsas = 0;
+          this.enCamino = false;
+          this.restoLlegada = 0;
+          this.t = 0;
+          this.tAparicion = 0;
+          this.loboAparecio = false;
+          this.modalAbierto = false;
+          this._v1 = new AFRAME.THREE.Vector3();
+          this._v2 = new AFRAME.THREE.Vector3();
+          this._hudCache = {};
+
+          const scene = this.el.sceneEl;
+          if (scene.hasLoaded) this.start();
+          else scene.addEventListener('loaded', () => this.start(), { once: true });
+        },
+
+        /* ---------- arranque ---------- */
+        start() {
+          const q = (s) => document.querySelector(s);
+          const d = this.data;
+          this.loboEl = q(d.lobo);
+          this.flockEl = q(d.flock);
+          this.puertaEl = q(d.puerta);
+          this.mesaEl = q(d.mesa);
+          this.jugadorEl = q(d.jugador);
+
+          [['lobo', this.loboEl], ['flock', this.flockEl], ['puerta', this.puertaEl],
+           ['mesa', this.mesaEl], ['jugador', this.jugadorEl]].forEach(([n, el]) => {
+            if (!el) console.error('[pedrito-game] no se encontró el elemento "' + n + '"');
+          });
+          if (!this.loboEl || !this.flockEl || !this.puertaEl || !this.mesaEl || !this.jugadorEl) return;
+
+          // Aplica los ajustes del lobo desde CONFIG
+          this.loboEl.setAttribute('lobo', {
+            velocidad: CONFIG.lobo.velocidad,
+            velocidadHuida: CONFIG.lobo.velocidadHuida,
+            pausaComer: CONFIG.lobo.pausaComer
+          });
+
+          // HUD
+          const $ = (id) => document.getElementById(id);
+          this.hud = {
+            ovejas: $('hud-ovejas'), falsas: $('hud-falsas'), filaFalsas: $('hud-fila-falsas'),
+            toast: $('hud-toast'), modal: $('hud-modal'), titulo: $('modal-titulo'),
+            texto: $('modal-texto'), boton: $('modal-boton'), debug: $('hud-debug')
+          };
+          this.hud.filaFalsas.style.display = CONFIG.mostrarContadorFalsas ? '' : 'none';
+          this.hud.debug.style.display = CONFIG.debug ? '' : 'none';
+
+          // Interacciones
+          document.querySelectorAll('.nota-click').forEach(el =>
+            el.addEventListener('click', () => this.leerNota()));
+          this.puertaEl.addEventListener('click', () => this.llamarAldeanos());
+
+          // Eventos del lobo
+          this.loboEl.addEventListener('lobo-comio', () => this.actualizarHud());
+          this.loboEl.addEventListener('lobo-termino', () => this.derrota());
+
+          // Atajos de depuración
+          if (CONFIG.debug) {
+            window.addEventListener('keydown', (e) => {
+              const k = e.key.toLowerCase();
+              if (k === 'l' && this.estado === 'jugando' && !this.loboAparecio) this.aparecerLobo();
+              if (k === 'r') this.reiniciar();
+            });
+          }
+
+          this.listo = true;
+          this.actualizarHud();
+        },
+
+        /* ---------- utilidades ---------- */
+        distanciaA(el) {
+          this.jugadorEl.object3D.getWorldPosition(this._v1);
+          el.object3D.getWorldPosition(this._v2);
+          return Math.hypot(this._v1.x - this._v2.x, this._v1.z - this._v2.z);
+        },
+
+        toast(msg, seg) {
+          const el = this.hud.toast;
+          el.textContent = msg;
+          el.classList.add('visible');
+          clearTimeout(this._toastT);
+          this._toastT = setTimeout(() => el.classList.remove('visible'),
+            (seg || CONFIG.duracionMensaje) * 1000);
+        },
+
+        mostrarModal(titulo, texto, botonTxt, alCerrar) {
+          const h = this.hud;
+          h.titulo.textContent = titulo;
+          h.texto.textContent = texto;
+          h.boton.textContent = botonTxt;
+          h.modal.classList.add('visible');
+          this.modalAbierto = true;
+          h.boton.onclick = () => {
+            h.modal.classList.remove('visible');
+            this.modalAbierto = false;
+            if (alCerrar) alCerrar();
+          };
+        },
+
+        actualizarHud() {
+          if (!this.listo) return;
+          const fk = this.flockEl.components.flock;
+          const total = fk ? fk.data.count : 0;
+          const ov = (fk && fk.ready) ? (fk.sheep.length + '/' + total) : '…';
+          const fa = this.falsas + '/' + CONFIG.intentosFalsosMax;
+          const c = this._hudCache;
+          if (c.ov !== ov) { this.hud.ovejas.textContent = ov; c.ov = ov; }
+          if (c.fa !== fa) { this.hud.falsas.textContent = fa; c.fa = fa; }
+          if (CONFIG.debug) {
+            const txt = '[debug] ' + this.estado + ' · t=' + this.t.toFixed(0) + 's · ' +
+              (this.loboAparecio ? 'lobo ya apareció' : 'lobo a los ' + this.tAparicion.toFixed(0) + 's') +
+              ' · L = lobo ya · R = reiniciar';
+            if (c.dbg !== txt) { this.hud.debug.textContent = txt; c.dbg = txt; }
+          }
+        },
+
+        /* ---------- flujo del juego ---------- */
+        leerNota() {
+          if (!this.listo || this.estado === 'final' || this.modalAbierto) return;
+          if (this.distanciaA(this.mesaEl) > CONFIG.distanciaNota) {
+            this.toast(MENSAJES.notaMuyLejos);
+            return;
+          }
+          const primera = this.estado === 'inicio';
+          this.mostrarModal(
+            MENSAJES.nota.titulo, MENSAJES.nota.texto,
+            primera ? MENSAJES.nota.botonInicio : MENSAJES.nota.botonCerrar,
+            () => { if (primera) this.empezar(); }
+          );
+        },
+
+        empezar() {
+          this.estado = 'jugando';
+          this.programarLobo();
+          const marcador = document.getElementById('marcador-nota');
+          if (marcador && marcador.parentNode) marcador.parentNode.removeChild(marcador);
+          this.toast(MENSAJES.inicioTarde);
+        },
+
+        programarLobo() {
+          const L = CONFIG.lobo;
+          this.t = 0;
+          this.loboAparecio = false;
+          this.tAparicion = L.aparicionMin + Math.random() * Math.max(0, L.aparicionMax - L.aparicionMin);
+        },
+
+        aparecerLobo() {
+          this.loboAparecio = true;
+          this.loboEl.components.lobo.aparecer();
+          this.flockEl.components.flock.setPanic(true);
+          this.toast(MENSAJES.loboAparece, 8);
+        },
+
+        llamarAldeanos() {
+          if (!this.listo || this.modalAbierto) return;
+          if (this.estado === 'inicio') { this.toast(MENSAJES.puertaAntesDeNota); return; }
+          if (this.estado === 'final') return;
+          if (this.distanciaA(this.puertaEl) > CONFIG.distanciaPuerta) {
+            this.toast(MENSAJES.puertaMuyLejos);
+            return;
+          }
+          if (this.enCamino) { this.toast(MENSAJES.yaVienen); return; }
+          if (this.falsas >= CONFIG.intentosFalsosMax) {      // ya no confían en ti
+            this.toast(MENSAJES.aldeanosIgnoran);
+            return;
+          }
+          this.enCamino = true;
+          this.restoLlegada = CONFIG.tiempoLlegadaAldeanos;
+          this.toast(MENSAJES.aldeanosEnCamino);
+        },
+
+        llegadaAldeanos() {
+          this.enCamino = false;
+          if (this.loboEl.components.lobo.estaActivo()) {
+            this.victoria();
+          } else {
+            this.falsas++;
+            const lista = MENSAJES.falsaAlarma;
+            const msg = lista[Math.min(this.falsas, lista.length) - 1];
+            this.toast(fmt(msg, { n: this.falsas, max: CONFIG.intentosFalsosMax }), CONFIG.duracionMensaje + 2);
+            this.actualizarHud();
+          }
+        },
+
+        victoria() {
+          this.estado = 'final';
+          this.loboEl.components.lobo.huir();
+          this.flockEl.components.flock.setPanic(false);
+
+          const fk = this.flockEl.components.flock;
+          const total = fk.data.count;
+          const salvadas = fk.sheep.length;
+          const perdidas = total - salvadas;
+          let texto = fmt(MENSAJES.victoria.texto, { salvadas, total });
+          if (perdidas > 0) texto += fmt(MENSAJES.victoria.conPerdidas, { perdidas });
+          texto += MENSAJES.victoria.cierre;
+
+          this.toast(MENSAJES.victoria.toast);
+          this._finalT = setTimeout(() =>
+            this.mostrarModal(MENSAJES.victoria.titulo, texto, MENSAJES.boton.reiniciar, () => this.reiniciar()),
+            CONFIG.retardoFinal * 1000);
+          this.actualizarHud();
+        },
+
+        derrota() {
+          if (this.estado === 'final') return;
+          this.estado = 'final';
+          this.flockEl.components.flock.setPanic(false);
+
+          let clave;
+          if (this.falsas >= CONFIG.intentosFalsosMax) clave = 'noCreyeron';
+          else if (this.enCamino) clave = 'tarde';
+          else clave = 'sinAviso';
+          this.enCamino = false;
+
+          this._finalT = setTimeout(() =>
+            this.mostrarModal(MENSAJES.derrota.titulo, MENSAJES.derrota[clave],
+              MENSAJES.boton.reiniciar, () => this.reiniciar()),
+            CONFIG.retardoFinal * 1000);
+          this.actualizarHud();
+        },
+
+        reiniciar() {
+          if (!this.listo) return;
+          clearTimeout(this._finalT);
+          this.hud.modal.classList.remove('visible');
+          this.modalAbierto = false;
+
+          this.loboEl.components.lobo.ocultar();
+          this.flockEl.components.flock.respawn();
+
+          this.falsas = 0;
+          this.enCamino = false;
+          this.estado = 'jugando';       // al reiniciar no hace falta releer la nota
+          this.programarLobo();
+          this.actualizarHud();
+          this.toast(MENSAJES.inicioTarde);
+        },
+
+        tick(time, dtMs) {
+          if (!this.listo) return;
+          this.actualizarHud();
+          if (this.estado !== 'jugando' || this.modalAbierto) return;
+
+          const dt = Math.min(dtMs, 100) / 1000;
+          this.t += dt;
+
+          if (!this.loboAparecio && this.t >= this.tAparicion) this.aparecerLobo();
+
+          if (this.enCamino) {
+            this.restoLlegada -= dt;
+            if (this.restoLlegada <= 0) this.llegadaAldeanos();
+          }
         }
       });
     </script>
   </head>
   <body>
 
-    <a-scene cursor="rayOrigin: mouse" raycaster="objects: .clickable">
+    <!-- ===== HUD ===== -->
+    <div id="hud">
+      <div id="hud-estado">
+        <div>🐑 Ovejas: <b id="hud-ovejas">…</b></div>
+        <div id="hud-fila-falsas">⚠️ Falsas alarmas: <b id="hud-falsas">0/3</b></div>
+      </div>
+      <div id="hud-toast"></div>
+      <div id="hud-modal">
+        <div class="tarjeta">
+          <h2 id="modal-titulo"></h2>
+          <p id="modal-texto"></p>
+          <button id="modal-boton" type="button"></button>
+        </div>
+      </div>
+      <div id="hud-debug"></div>
+    </div>
+
+    <a-scene cursor="rayOrigin: mouse" raycaster="objects: .clickable"
+             fog="type: linear; color: #b8dcf0; near: 50; far: 280">
 
       <!-- =================================================================
            ASSETS
@@ -521,14 +1278,16 @@
              · Escala aplicada: 0.06 m por píxel (el boceto abarca ~40 m)
 
              rojo     rebaño      centro (-10, -11)   radio 5.5
-             azul     cabaña      centro ( 11, -12)   8 x 5 m
+             azul     cabaña      centro ( 11, -12)   8 x 5 m   (mesa con nota delante)
              verde    útiles      centro (8.2, -7.4)  zona de 6 x 3 m
              celeste  árboles     centro (-15, 10.7)  9 x 18 m
              morado   casa grande centro ( 12, 12.4)  10 x 8 m
+             villa    detrás de la casa grande, centro (10, 38)
+             montañas anillo a 78–125 m del origen
            ================================================================= -->
 
       <!-- Usuario: inicia en el origen (la cruz) -->
-      <a-entity camera="fov: 60" look-controls wasd-controls
+      <a-entity id="jugador" camera="fov: 60" look-controls wasd-controls
         position="0 1.3 0"
       ></a-entity>
 
@@ -536,18 +1295,24 @@
       <a-entity id="ambiente"
         sound="src: #sound-ambiente; autoplay: true; loop: true; volume: 0.5; positional: false"></a-entity>
 
-      <!-- ===== ZONA ROJA: corral + rebaño =====
-           Las tres entidades comparten el mismo origen (el del grupo). -->
+      <!-- Lógica de la fábula (los ajustes están en CONFIG y MENSAJES) -->
+      <a-entity id="juego" pedrito-game></a-entity>
+
+      <!-- ===== ZONA ROJA: corral + rebaño ===== -->
       <a-entity id="zona-rebano" position="-10 0 -11">
-        <!-- Fuente del modelo: oculta y no clicable -->
         <a-entity id="sheep-src" gltf-model="#oveja" visible="false"></a-entity>
 
         <a-entity id="valla" corral="radius: 5.5"></a-entity>
 
-        <!-- El radio se toma de #valla. Pon debug: false al terminar de ajustar bodyRadius -->
+        <!-- Pon debug: false al terminar de ajustar bodyRadius -->
         <a-entity id="rebano" class="clickable"
           flock="source: #sheep-src; corral: #valla; count: 20; bodyRadius: 0.5; speed: 0.6; debug: true"></a-entity>
       </a-entity>
+
+      <!-- ===== LOBO (placeholder) =====
+           La posición de esta entidad es DONDE APARECE el lobo (borde del mapa, lado del corral).
+           Para un modelo real: lobo="placeholder: false" y añade gltf-model="#lobo". -->
+      <a-entity id="lobo" lobo="flock: #rebano" position="-42 0 -36"></a-entity>
 
       <!-- Sonido que se reposiciona en la oveja clicada -->
       <a-entity id="snd-oveja" sound="src: #sound-oveja; positional: true"></a-entity>
@@ -560,15 +1325,41 @@
         sound="src: #sound-oveja; on: click; positional: true"
       ></a-entity>
 
-      <!-- ===== ZONA AZUL: cabaña (placeholder de cubos) =====
-           Puerta hacia +Z (hacia el usuario). Para un modelo real:
-           reemplaza building="..." por gltf-model="#cabana". -->
+      <!-- ===== ZONA AZUL: cabaña (placeholder de cubos) ===== -->
       <a-entity id="cabana" position="11 0 -12"
         building="width: 8; depth: 5; height: 2.6; roofHeight: 1.6;
                   wallColor: #a9744f; roofColor: #5b3a29; windows: 2; floors: 1; chimney: true"></a-entity>
 
-      <!-- ===== ZONA VERDE: útiles de la granja =====
-           Separados 1.4 m en X; ajusta según el tamaño real de tus modelos. -->
+      <!-- ===== MESA CON LA NOTA (delante de la cabaña) =====
+           Clic en la nota o en la esfera amarilla = leer la nota (texto en MENSAJES.nota). -->
+      <a-entity id="mesa" position="12.8 0 -8.4" rotation="0 -20 0">
+        <!-- tablero y patas -->
+        <a-box position="0 0.75 0" width="0.9" height="0.06" depth="0.6" color="#8b5a2b"></a-box>
+        <a-box position="-0.4 0.36 -0.25" width="0.07" height="0.72" depth="0.07" color="#6b4423"></a-box>
+        <a-box position="0.4 0.36 -0.25" width="0.07" height="0.72" depth="0.07" color="#6b4423"></a-box>
+        <a-box position="-0.4 0.36 0.25" width="0.07" height="0.72" depth="0.07" color="#6b4423"></a-box>
+        <a-box position="0.4 0.36 0.25" width="0.07" height="0.72" depth="0.07" color="#6b4423"></a-box>
+
+        <!-- nota -->
+        <a-box id="nota" class="clickable nota-click" position="0 0.79 0" rotation="0 12 0"
+          width="0.3" height="0.01" depth="0.4" color="#f4ecd8"
+          animation__enter="property: scale; to: 1.15 1.15 1.15; dur: 200; startEvents: mouseenter"
+          animation__leave="property: scale; to: 1 1 1; dur: 200; startEvents: mouseleave">
+          <!-- renglones decorativos -->
+          <a-box position="0 0.008 -0.14" width="0.2" height="0.004" depth="0.012" color="#6b5b4b"></a-box>
+          <a-box position="0 0.008 -0.07" width="0.2" height="0.004" depth="0.012" color="#6b5b4b"></a-box>
+          <a-box position="0 0.008 0" width="0.2" height="0.004" depth="0.012" color="#6b5b4b"></a-box>
+          <a-box position="0 0.008 0.07" width="0.2" height="0.004" depth="0.012" color="#6b5b4b"></a-box>
+          <a-box position="-0.03 0.008 0.14" width="0.14" height="0.004" depth="0.012" color="#6b5b4b"></a-box>
+        </a-box>
+
+        <!-- marcador que invita a leerla (desaparece al empezar) -->
+        <a-sphere id="marcador-nota" class="clickable nota-click" radius="0.07" position="0 1.2 0"
+          material="shader: flat; color: #ffd24a"
+          animation="property: position; from: 0 1.15 0; to: 0 1.3 0; dir: alternate; dur: 900; loop: true; easing: easeInOutSine"></a-sphere>
+      </a-entity>
+
+      <!-- ===== ZONA VERDE: útiles de la granja ===== -->
       <a-entity id="zona-utiles" position="8.2 0 -7.4">
 
         <a-entity class="clickable" gltf-model="#silla"
@@ -600,23 +1391,36 @@
 
       </a-entity>
 
-      <!-- ===== ZONA CELESTE: árboles (placeholder: tronco + conos) =====
-           Para un modelo real: añade un <a-entity id="arbol-src" gltf-model="#arbol" visible="false">
-           y usa  tree-field="source: #arbol-src; ..." -->
+      <!-- ===== ZONA CELESTE: árboles (placeholder: tronco + conos) ===== -->
       <a-entity id="arboles" position="-15 0 10.7"
         tree-field="width: 9; depth: 18; count: 16; minDist: 2.4; seed: 7"></a-entity>
 
       <!-- ===== ZONA MORADA: casa grande (placeholder de cubos) =====
            rotation 180° = la puerta mira hacia -Z (hacia el usuario).
-           Para un modelo real: reemplaza building="..." por gltf-model="#casa". -->
+           La puerta clicable es #puerta-casa (caja invisible que se resalta al pasar el cursor). -->
       <a-entity id="casa-grande" position="12 0 12.4" rotation="0 180 0"
         building="width: 10; depth: 8; height: 5.5; roofHeight: 3;
-                  wallColor: #e8dcc8; roofColor: #a23b2a; windows: 3; floors: 2; chimney: true"></a-entity>
+                  wallColor: #e8dcc8; roofColor: #a23b2a; windows: 3; floors: 2; chimney: true">
+
+        <a-box id="puerta-casa" class="clickable" position="0 1.05 4.15"
+          width="1.5" height="2.2" depth="0.3"
+          material="color: #ffd24a; transparent: true; opacity: 0"
+          animation__enter="property: material.opacity; to: 0.35; dur: 150; startEvents: mouseenter"
+          animation__leave="property: material.opacity; to: 0; dur: 150; startEvents: mouseleave"></a-box>
+      </a-entity>
+
+      <!-- ===== VILLA DE FONDO (detrás de la casa grande) ===== -->
+      <a-entity id="villa" position="10 0 38"
+        village="width: 44; depth: 14; cols: 5; rows: 2"></a-entity>
+
+      <!-- ===== MONTAÑAS ===== -->
+      <a-entity id="montanas" mountains="count: 48; innerRadius: 78; outerRadius: 125; minHeight: 18; maxHeight: 60"></a-entity>
 
       <!-- =================================================================
            ENTORNO
+           (suelo ampliado a 400 x 400 para que las montañas se apoyen en tierra)
            ================================================================= -->
-      <a-plane rotation="-90 0 0" width="100" height="100" color="#78C8A4"></a-plane>
+      <a-plane rotation="-90 0 0" width="400" height="400" color="#78C8A4"></a-plane>
       <a-sky color="#87CEEB"></a-sky>
 
       <a-entity light="type: ambient; intensity: 0.6"></a-entity>
