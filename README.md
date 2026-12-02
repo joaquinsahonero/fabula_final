@@ -1,4 +1,4 @@
-# Nombre de tu escena Fábula Pedrito y el Lobo (index.html)
+# Fábula Pedrito y el Lobo (index.html)
 
 Joaquin Sahonero · Realidades Extendidas y Experiencias Inmersivas · UGM · 2026
 
