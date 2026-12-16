@@ -28,12 +28,6 @@
       .tarjeta button:hover { background: #a06b35; }
       #hud-debug { position: absolute; left: 12px; bottom: 12px; background: rgba(0,0,0,.5); padding: 4px 10px;
                    border-radius: 6px; font: 12px/1.4 monospace; }
-      #hud-lobo { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); display: none;
-                  align-items: center; gap: 8px; background: rgba(170,25,25,.85); padding: 6px 16px;
-                  border-radius: 20px; font-size: 15px; }
-      #hud-lobo.visible { display: flex; }
-      #hud-lobo-flecha { display: inline-block; font-size: 18px; line-height: 1; }
-
       /* ---------- Introducción narrativa ---------- */
       #hud-intro { position: absolute; inset: 0; display: none; }
       #hud-intro.visible { display: block; }
@@ -51,7 +45,30 @@
                               font-size: 14px; cursor: pointer; }
       .intro-botones button:hover { background: #a06b35; }
       #intro-saltar { background: transparent; border: 1px solid rgba(255,255,255,.35); color: #ddd; }
-      #hud.en-intro #hud-estado, #hud.en-intro #hud-lobo { display: none; }
+      #hud.en-intro #hud-estado, #hud.en-intro #hud-amigos, #hud.en-intro #hud-hint { display: none; }
+
+      /* ---------- Mensajes de los amigos (tentaciones) ---------- */
+      #hud-amigos { position: absolute; top: 12px; right: 12px; width: min(340px, 80vw); box-sizing: border-box;
+                    background: rgba(255,248,225,.96); color: #2b2118; border-radius: 12px; padding: 10px 14px;
+                    box-shadow: 0 4px 18px rgba(0,0,0,.35); font-size: 15px; line-height: 1.4;
+                    opacity: 0; transform: translateY(-8px); transition: opacity .35s, transform .35s; }
+      #hud-amigos.visible { opacity: 1; transform: none; }
+      #amigos-titulo { font-size: 12px; font-weight: 700; letter-spacing: .04em; color: #8b5a2b; margin-bottom: 4px; }
+      #amigos-texto { white-space: pre-line; }
+
+      /* ---------- Controles ---------- */
+      #hud-controles { position: absolute; inset: 0; display: none; align-items: center; justify-content: flex-end;
+                       padding-right: 24px; pointer-events: none; }
+      #hud-controles.visible { display: flex; }
+      #hud-controles.bloquea { justify-content: center; padding-right: 0; background: rgba(0,0,0,.55); pointer-events: auto; }
+      #hud-controles .tarjeta { pointer-events: auto; }
+      #ctl-lista { list-style: none; margin: 0 0 16px; padding: 0; }
+      #ctl-lista li { display: flex; gap: 14px; align-items: baseline; margin-bottom: 10px; line-height: 1.4; }
+      #ctl-lista kbd { flex: 0 0 150px; background: #2b2118; color: #f6efdc; border-radius: 6px; padding: 3px 8px;
+                       font: 600 13px/1.4 monospace; text-align: center; }
+      #ctl-pie { font-size: 14px !important; color: #5a4a3a; margin-bottom: 16px !important; }
+      #hud-hint { position: absolute; right: 12px; bottom: 12px; background: rgba(0,0,0,.5); padding: 4px 10px;
+                  border-radius: 6px; font-size: 12px; }
     </style>
 
     <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
@@ -61,7 +78,7 @@
          ===================================================================== -->
     <script>
       const CONFIG = {
-        debug: true,                 // true = atajos: L (lobo ya) y R (reiniciar) + panel de depuración
+        debug: false,                // true = atajos: L (lobo ya) y R (reiniciar) + panel de depuración (solo para pruebas)
         mostrarLimites: false,       // true = dibuja en rojo el contorno del área de juego (para ajustarlo)
         intentosFalsosMax: 3,        // falsas alarmas toleradas; tras la última, los aldeanos ya no acuden
         mostrarContadorFalsas: true, // muestra "Falsas alarmas: x/3" en pantalla
@@ -70,14 +87,21 @@
         distanciaPuerta: 8,          // m máximos para llamar desde la puerta
         duracionMensaje: 6,          // s que se muestra cada mensaje flotante
         retardoFinal: 2.5,           // s entre el desenlace y la tarjeta final
-        indicadorLobo: false,        // true = flecha + distancia hacia el lobo en pantalla
+
+        tentaciones: {               // mensajes de los amigos de la villa que invitan a Pedrito a jugar
+          activas: true,
+          primera: 15,               // s (tras empezar la tarde) hasta el primer mensaje
+          intervaloMin: 22,          // s mínimos entre mensajes
+          intervaloMax: 34,          // s máximos entre mensajes
+          duracion: 9                // s que permanece visible cada mensaje
+        },
 
         lobo: {
-          aparicionMin: 40,          // s (tras leer la nota) mínimo para que aparezca el lobo
-          aparicionMax: 80,          // s (tras leer la nota) máximo
-          velocidad: 1.2,            // m/s al acercarse al rebaño
+          aparicionMin: 120,         // s (tras leer la nota) mínimo para que aparezca el lobo
+          aparicionMax: 180,         // s (tras leer la nota) máximo
+          velocidad: 3.0,            // m/s al acercarse al rebaño
           velocidadHuida: 3.5,       // m/s cuando huye
-          pausaComer: 3,             // s que tarda en comerse cada oveja
+          pausaComer: 2,             // s que tarda en comerse cada oveja
           baliza: false              // true = columna roja sobre el lobo para verlo de lejos
         }
       };
@@ -108,12 +132,48 @@
         limite: 'Es mejor no alejarte tanto: el rebaño te necesita cerca.',
 
         // ---- Lobo ----
-        loboAparece: '¡Un lobo baja de las montañas hacia el rebaño! Está {direccion}.',
-        direcciones: {    // se elige según hacia dónde mira el usuario cuando aparece
-          frente:    'al frente',
-          izquierda: 'a tu izquierda',
-          derecha:   'a tu derecha',
-          atras:     'a tu espalda'
+        loboAparece: '¡Un lobo baja de las montañas hacia el rebaño!',
+
+        // ---- Amigos de la villa (tentaciones) ----
+        // Se elige la lista según los intentos que le quedan a Pedrito (3, 2 o 1).
+        // Cuantos menos intentos, más insistentes. Cada lista puede tener los mensajes que quieras.
+        tentaciones: {
+          titulo: '📣 Desde la villa…',
+          porIntentos: {
+            3: [
+              'Lucas: ¡Pedrito! Estamos jugando a la pelota en la plaza. ¡Ven un ratito!',
+              'Ana: Hoy hay carrera de sacos en la villa. ¡Te estamos esperando!',
+              'Tomás: Desde aquí se ve tu granja… ¡qué aburrido! Baja a jugar con nosotros.',
+              'Lucas: Nos falta uno para armar los equipos. ¿Vienes?'
+            ],
+            2: [
+              'Ana: ¡Pedrito, ven ya! No es lo mismo jugar sin ti.',
+              'Tomás: Se te cansarán los ojos de mirar ovejas. ¡Aquí hay helado!',
+              'Lucas: Los mayores siempre corren cuando alguien grita pidiendo ayuda, ¿te acuerdas?',
+              'Ana: Si alguien te hiciera compañía en la granja, todos nos divertiríamos más…'
+            ],
+            1: [
+              'Tomás: ¡Es la mejor tarde del año y tú ahí solo! Una última vez, ¿no?',
+              'Lucas: Un grito más y los aldeanos aparecen… y se acaba el aburrimiento.',
+              'Ana: Ya casi no queda nada del juego. ¡Haz algo para que alguien venga!',
+              'Tomás: Los aldeanos se enojan, pero se les pasa. ¡Nosotros te esperamos!'
+            ]
+          }
+        },
+
+        // ---- Controles (se muestran al terminar la introducción y con la tecla P) ----
+        controles: {
+          titulo: 'Controles',
+          filas: [
+            ['W A S D / ← ↑ ↓ →', 'Moverte por la granja'],
+            ['Mouse (arrastrar)',  'Mirar a tu alrededor'],
+            ['Clic',               'Interactuar: leer la nota, tocar las ovejas o llamar a los aldeanos en la puerta de la casa grande'],
+            ['P',                  'Ver u ocultar estos controles']
+          ],
+          pie: 'Puedes volver a ver esta ayuda en cualquier momento pulsando la tecla P.',
+          botonInicio: 'Entendido, comenzar',
+          botonCerrar: 'Cerrar (P)',
+          pista: 'P · controles'
         },
 
         // ---- Fin de la introducción ----
@@ -1248,6 +1308,10 @@
           this.introTextoActual = '';
           this.introTerminando = false;
           this._ultN = -1;
+          this._tentUsadas = {};
+          this.tTent = 0;
+          this.controlesAbiertos = false;
+          this.controlesForzado = false;
 
           const scene = this.el.sceneEl;
           if (scene.hasLoaded) this.start();
@@ -1284,9 +1348,11 @@
             ovejas: $('hud-ovejas'), falsas: $('hud-falsas'), filaFalsas: $('hud-fila-falsas'),
             toast: $('hud-toast'), modal: $('hud-modal'), titulo: $('modal-titulo'),
             texto: $('modal-texto'), boton: $('modal-boton'), debug: $('hud-debug'),
-            lobo: $('hud-lobo'), flecha: $('hud-lobo-flecha'), distLobo: $('hud-lobo-dist'),
             raiz: $('hud'), intro: $('hud-intro'), introQuien: $('intro-quien'), introTexto: $('intro-texto'),
-            introSig: $('intro-sig'), introSaltar: $('intro-saltar')
+            introSig: $('intro-sig'), introSaltar: $('intro-saltar'),
+            amigos: $('hud-amigos'), amigosTitulo: $('amigos-titulo'), amigosTexto: $('amigos-texto'),
+            ctl: $('hud-controles'), ctlTitulo: $('ctl-titulo'), ctlLista: $('ctl-lista'),
+            ctlPie: $('ctl-pie'), ctlBoton: $('ctl-boton'), pista: $('hud-hint')
           };
           this.hud.filaFalsas.style.display = CONFIG.mostrarContadorFalsas ? '' : 'none';
           this.hud.debug.style.display = CONFIG.debug ? '' : 'none';
@@ -1327,7 +1393,61 @@
               this.avanzarIntro();
             }
           });
+
+          // Panel de controles: textos y tecla P
+          const C = MENSAJES.controles;
+          this.hud.ctlTitulo.textContent = C.titulo;
+          this.hud.ctlPie.textContent = C.pie;
+          this.hud.pista.textContent = C.pista;
+          this.hud.amigosTitulo.textContent = MENSAJES.tentaciones.titulo;
+          C.filas.forEach(([tecla, texto]) => {
+            const li = document.createElement('li');
+            const k = document.createElement('kbd'); k.textContent = tecla;
+            const s = document.createElement('span'); s.textContent = texto;
+            li.appendChild(k); li.appendChild(s);
+            this.hud.ctlLista.appendChild(li);
+          });
+          this.hud.ctlBoton.onclick = () => { this.hud.ctlBoton.blur(); this.ocultarControles(); };
+          window.addEventListener('keydown', (e) => {
+            if (e.repeat || (e.key !== 'p' && e.key !== 'P')) return;
+            if (!this.listo || this.estado === 'intro') return;
+            if (this.controlesAbiertos) {
+              if (!this.controlesForzado) this.ocultarControles();   // la primera vez solo se cierra con el botón
+              return;
+            }
+            if (this.modalAbierto) return;
+            this.mostrarControles(false);
+          });
+
           if (INTRO.activa) this.iniciarIntro();
+          else this.mostrarControles(true);      // sin introducción: los controles igualmente se muestran
+        },
+
+        /* ---------- controles ---------- */
+        mostrarControles(forzado) {
+          const h = this.hud, C = MENSAJES.controles;
+          this.controlesAbiertos = true;
+          this.controlesForzado = forzado;
+          h.ctlBoton.textContent = forzado ? C.botonInicio : C.botonCerrar;
+          h.ctl.classList.toggle('bloquea', forzado);
+          h.ctl.classList.add('visible');
+          if (forzado) {                         // bloquea movimiento e interacciones hasta que lo lea
+            this.modalAbierto = true;
+            this.setControles(false);
+          }
+        },
+
+        ocultarControles() {
+          if (!this.controlesAbiertos) return;
+          const eraForzado = this.controlesForzado;
+          this.controlesAbiertos = false;
+          this.controlesForzado = false;
+          this.hud.ctl.classList.remove('visible', 'bloquea');
+          if (eraForzado) {
+            this.modalAbierto = false;
+            this.setControles(true);
+            this.toast(MENSAJES.finIntro, 8);
+          }
         },
 
         /* ---------- utilidades ---------- */
@@ -1377,38 +1497,36 @@
           }
         },
 
-        // Ángulo (0 = de frente, + = derecha) y distancia del lobo respecto al usuario
-        anguloHaciaLobo() {
-          const cam = this.jugadorEl.getObject3D('camera');
-          if (!cam) return null;
-          cam.getWorldDirection(this._v1);                       // hacia dónde mira el usuario
-          this.jugadorEl.object3D.getWorldPosition(this._v2);
-          const wp = this.loboEl.object3D.position;
-          const tx = wp.x - this._v2.x;
-          const tz = wp.z - this._v2.z;
-          let fx = this._v1.x, fz = this._v1.z;
-          const fl = Math.hypot(fx, fz) || 1;
-          fx /= fl; fz /= fl;
-          return {
-            ang: Math.atan2(tx * (-fz) + tz * fx, tx * fx + tz * fz),
-            dist: Math.hypot(tx, tz)
-          };
+        /* ---------- tentaciones (mensajes de los amigos) ---------- */
+        programarTentacion(primera) {
+          const T = CONFIG.tentaciones;
+          this.tTent = primera ? T.primera
+            : T.intervaloMin + Math.random() * Math.max(0, T.intervaloMax - T.intervaloMin);
         },
 
-        // Flecha + distancia hacia el lobo (solo si CONFIG.indicadorLobo)
-        actualizarIndicadorLobo() {
+        mostrarTentacion() {
+          const restantes = CONFIG.intentosFalsosMax - this.falsas;
+          if (restantes <= 0) return;                         // ya no acudirían: no tiene sentido tentarlo
+          const nivel = Math.min(restantes, 3);
+          const lista = MENSAJES.tentaciones.porIntentos[nivel];
+          if (!lista || !lista.length) return;
+
+          const usadas = this._tentUsadas[nivel] || (this._tentUsadas[nivel] = []);
+          let libres = lista.map((_, i) => i).filter(i => !usadas.includes(i));
+          if (!libres.length) { usadas.length = 0; libres = lista.map((_, i) => i); }   // evita repetir seguidas
+          const i = libres[Math.floor(Math.random() * libres.length)];
+          usadas.push(i);
+
           const h = this.hud;
-          const activo = CONFIG.indicadorLobo && this.estado === 'jugando' &&
-                         this.loboEl.components.lobo.estaActivo();
-          if (!activo) {
-            if (this._indVisible) { h.lobo.classList.remove('visible'); this._indVisible = false; }
-            return;
-          }
-          const r = this.anguloHaciaLobo();
-          if (!r) return;
-          h.flecha.style.transform = 'rotate(' + r.ang.toFixed(3) + 'rad)';
-          h.distLobo.textContent = Math.round(r.dist) + ' m';
-          if (!this._indVisible) { h.lobo.classList.add('visible'); this._indVisible = true; }
+          h.amigosTexto.textContent = fmt(lista[i], { restantes, n: this.falsas, max: CONFIG.intentosFalsosMax });
+          h.amigos.classList.add('visible');
+          clearTimeout(this._tentT);
+          this._tentT = setTimeout(() => h.amigos.classList.remove('visible'), CONFIG.tentaciones.duracion * 1000);
+        },
+
+        ocultarTentacion() {
+          clearTimeout(this._tentT);
+          if (this.hud && this.hud.amigos) this.hud.amigos.classList.remove('visible');
         },
 
         /* ---------- introducción narrativa ---------- */
@@ -1505,9 +1623,8 @@
           this.introTerminando = false;
           this.camAnim = null;
           this.estado = 'inicio';
-          this.setControles(true);
           this.hud.raiz.classList.remove('en-intro');
-          this.toast(MENSAJES.finIntro, 8);
+          this.mostrarControles(true);           // se muestra siempre, incluso si se saltó la introducción
         },
 
         tickIntro(dt) {
@@ -1561,6 +1678,8 @@
           const L = CONFIG.lobo;
           this.t = 0;
           this.loboAparecio = false;
+          this._tentUsadas = {};
+          this.programarTentacion(true);
           this.tAparicion = L.aparicionMin + Math.random() * Math.max(0, L.aparicionMax - L.aparicionMin);
         },
 
@@ -1569,17 +1688,8 @@
           this.loboEl.components.lobo.aparecer();
           this.flockEl.components.flock.setPanic(true);
 
-          // Dirección del lobo respecto a hacia dónde mira el usuario
-          const r = this.anguloHaciaLobo();
-          const D = MENSAJES.direcciones;
-          let dir = '';
-          if (r) {
-            const a = r.ang, pi = Math.PI;
-            if (Math.abs(a) < pi / 6) dir = D.frente;
-            else if (Math.abs(a) > 5 * pi / 6) dir = D.atras;
-            else dir = a > 0 ? D.derecha : D.izquierda;
-          }
-          this.toast(fmt(MENSAJES.loboAparece, { direccion: dir }), 8);
+          this.ocultarTentacion();
+          this.toast(MENSAJES.loboAparece, 8);
         },
 
         llamarAldeanos() {
@@ -1606,6 +1716,7 @@
             this.victoria();
           } else {
             this.falsas++;
+            this.programarTentacion(false);     // respiro tras una falsa alarma
             const lista = MENSAJES.falsaAlarma;
             const msg = lista[Math.min(this.falsas, lista.length) - 1];
             this.toast(fmt(msg, { n: this.falsas, max: CONFIG.intentosFalsosMax }), CONFIG.duracionMensaje + 2);
@@ -1615,6 +1726,7 @@
 
         victoria() {
           this.estado = 'final';
+          this.ocultarTentacion();
           this.loboEl.components.lobo.huir();
           this.flockEl.components.flock.setPanic(false);
 
@@ -1636,6 +1748,7 @@
         derrota() {
           if (this.estado === 'final') return;
           this.estado = 'final';
+          this.ocultarTentacion();
           this.flockEl.components.flock.setPanic(false);
 
           let clave;
@@ -1654,6 +1767,7 @@
         reiniciar() {
           if (!this.listo) return;
           clearTimeout(this._finalT);
+          this.ocultarTentacion();
           this.hud.modal.classList.remove('visible');
           this.modalAbierto = false;
 
@@ -1672,13 +1786,17 @@
           if (!this.listo) return;
           this.actualizarHud();
           if (this.estado === 'intro') { this.tickIntro(Math.min(dtMs, 100) / 1000); return; }
-          this.actualizarIndicadorLobo();
           if (this.estado !== 'jugando' || this.modalAbierto) return;
 
           const dt = Math.min(dtMs, 100) / 1000;
           this.t += dt;
 
           if (!this.loboAparecio && this.t >= this.tAparicion) this.aparecerLobo();
+
+          if (CONFIG.tentaciones.activas && !this.loboAparecio && !this.enCamino) {
+            this.tTent -= dt;
+            if (this.tTent <= 0) { this.mostrarTentacion(); this.programarTentacion(false); }
+          }
 
           if (this.enCamino) {
             this.restoLlegada -= dt;
@@ -1696,8 +1814,17 @@
         <div>🐑 Ovejas: <b id="hud-ovejas">…</b></div>
         <div id="hud-fila-falsas">⚠️ Falsas alarmas: <b id="hud-falsas">0/3</b></div>
       </div>
-      <div id="hud-lobo">🐺 <span id="hud-lobo-flecha">▲</span> <span id="hud-lobo-dist"></span></div>
+      <div id="hud-amigos"><div id="amigos-titulo"></div><div id="amigos-texto"></div></div>
+      <div id="hud-hint"></div>
       <div id="hud-toast"></div>
+      <div id="hud-controles">
+        <div class="tarjeta">
+          <h2 id="ctl-titulo"></h2>
+          <ul id="ctl-lista"></ul>
+          <p id="ctl-pie"></p>
+          <button id="ctl-boton" type="button"></button>
+        </div>
+      </div>
       <div id="hud-modal">
         <div class="tarjeta">
           <h2 id="modal-titulo"></h2>
@@ -1769,6 +1896,7 @@
 
       <!-- ===== ZONA ROJA: corral + rebaño ===== -->
       <a-entity id="zona-rebano" position="-10 0 -11">
+        <!-- Referencia interna: oculta; el rebaño se clona a partir de ella. La oveja visible ya no existe. -->
         <a-entity id="sheep-src" gltf-model="#oveja" visible="false"></a-entity>
 
         <a-entity id="valla" corral="radius: 5.5"></a-entity>
@@ -1785,14 +1913,6 @@
 
       <!-- Sonido que se reposiciona en la oveja clicada -->
       <a-entity id="snd-oveja" sound="src: #sound-oveja; positional: true"></a-entity>
-
-      <!-- Oveja protagonista (fuera del corral, frente al usuario) -->
-      <a-entity class="clickable" gltf-model="#oveja"
-        position="-6 0 -4" rotation="0 35 0"
-        animation__enter="property: scale; to: 1.2 1.2 1.2; dur: 200; startEvents:mouseenter"
-        animation__leave="property: scale; to: 1 1 1; dur: 200; startEvents: mouseleave"
-        sound="src: #sound-oveja; on: click; positional: true"
-      ></a-entity>
 
       <!-- ===== ZONA AZUL: cabaña (placeholder de cubos) ===== -->
       <a-entity id="cabana" position="11 0 -12"
