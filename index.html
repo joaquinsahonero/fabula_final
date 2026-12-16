@@ -118,14 +118,15 @@
           distancia: 4.5             // m máximos para interactuar con pozo, abrevadero, sacos y comedero
         },
 
-        tentaciones: {               // mensajes de los amigos de la villa que invitan a Pedrito a jugar
+        tentaciones: {               // eventos puntuales: amigos de la villa invitan a Pedrito a mentir
           activas: true,
-          primera: 15,               // s (tras empezar la tarde) hasta el primer mensaje
-          intervaloMin: 18,          // s mínimos entre mensajes (≈ cada 20 s)
-          intervaloMax: 22,          // s máximos entre mensajes
-          duracion: 11,              // s que permanece visible el mensaje del amigo
+          cantidad: 3,               // cuántas tentaciones ocurren antes de que llegue el lobo
+          desde: 0.2,                // la primera ocurre a esta fracción del tiempo hasta el lobo (0.2 = al 20 %)
+          hasta: 0.8,                // la última, a esta fracción (0.8 = al 80 %); el resto se reparte entre ambas
+          variacion: 6,              // ± s de azar en cada una
+          duracion: 12,              // s que permanece visible el mensaje del amigo
           pensamientoRetraso: 2.5,   // s después del mensaje hasta que aparece el pensamiento de Pedrito
-          pensamientoDuracion: 9     // s que permanece visible el pensamiento
+          pensamientoDuracion: 18    // s que permanece visible (solo se muestra en la primera tentación)
         },
 
         lobo: {
@@ -149,7 +150,7 @@
             'Pedrito:\n\n' +
             'Esta tarde estás a cargo de cuidar el rebaño. No pierdas de vista a las ovejas.\n\n' +
             'Si aparece el lobo, corre a la casa grande y avisa a los aldeanos: ellos vendrán a ayudarte.\n\n' +
-            'Mientras tanto hay tareas que ayudan a cuidar del rebaño: llena el abrevadero con agua del pozo (con el cubo te tomará unos 3 viajes) y lleva al comedero los sacos de grano que están dentro del granero, de uno en uno.\n\n' +
+            'Mientras tanto hay tareas que ayudan a cuidar del rebaño: llena el abrevadero con agua del pozo, a la derecha del granero (con el cubo te tomará unos 3 viajes) y lleva al comedero los sacos de grano que están dentro del granero, de uno en uno.\n\n' +
             'Toca los objetos que hay frente al granero para recordar tus tareas.',
           botonInicio: 'Entendido, comenzar la tarde',
           botonCerrar: 'Cerrar'
@@ -195,7 +196,7 @@
           }
         },
 
-        // ---- Pensamiento de Pedrito: aparece como mensaje principal tras cada tentación ----
+        // ---- Pensamiento de Pedrito: aparece como mensaje principal solo en la primera tentación ----
         pensamiento: {
           quien: 'Pedrito piensa…',
           texto: 'Quizás pueda decirles a los aldeanos que vengan a ayudarme… es aburrido estar aquí mientras mis amigos juegan.'
@@ -205,7 +206,7 @@
         tareas: {
           titulo: 'Tareas de la granja',
           intro: 'Si te sobra tiempo, esto ayuda a cuidar del rebaño:',
-          agua:   'Llenar el abrevadero ({n}/{max}): saca agua del pozo con el cubo y vacíalo en el abrevadero.',
+          agua:   'Llenar el abrevadero ({n}/{max}): saca agua del pozo (a la derecha del granero) con el cubo y vacíalo en el abrevadero.',
           comida: 'Llenar el comedero ({n}/{max}): trae los sacos de grano desde el granero, de uno en uno.',
           antesDeNota:     'Primero lee la nota de la mesa, frente al granero.',
           muyLejos:        'Acércate más para hacer eso.',
@@ -490,13 +491,13 @@
        *  Pone `side = DoubleSide` en TODOS los materiales de los modelos GLB al cargarlos.
        *  Soluciona las caras que se ven "transparentes" (caras con la normal invertida o
        *  superficies de una sola capa que Blender muestra pero three.js oculta por defecto).
-       *  opacos: true además fuerza transparent=false y opacity=1 (por si el material
-       *  se exportó con mezcla alfa). Los clones comparten material, así que también les afecta.
+       *  opacos (activado por defecto) además fuerza transparent=false y opacity=1 (por si el material
+       *  se exportó con mezcla alfa). Ponlo en false si algún modelo necesita transparencia real. Los clones comparten material, así que también les afecta.
        * ===================================================================== */
       AFRAME.registerComponent('doble-cara', {
         schema: {
           activo: { default: true },
-          opacos: { default: false }
+          opacos: { default: true }
         },
 
         init() {
@@ -511,7 +512,10 @@
             if (!o.isMesh || !o.material) return;
             (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => {
               m.side = THREE.DoubleSide;
-              if (this.data.opacos) { m.transparent = false; m.opacity = 1; m.depthWrite = true; }
+              if (this.data.opacos) {
+                m.transparent = false; m.opacity = 1; m.depthWrite = true; m.depthTest = true;
+                m.blending = THREE.NormalBlending;
+              }
               m.needsUpdate = true;
             });
           });
@@ -1494,7 +1498,9 @@
           this.introTerminando = false;
           this._ultN = -1;
           this._tentUsadas = {};
-          this.tTent = 0;
+          this.tentTiempos = [];
+          this.tentI = 0;
+          this._pensamientoMostrado = false;
           this.controlesAbiertos = false;
           this.controlesForzado = false;
 
@@ -1806,10 +1812,18 @@
         },
 
         /* ---------- tentaciones (mensajes de los amigos) ---------- */
-        programarTentacion(primera) {
-          const T = CONFIG.tentaciones;
-          this.tTent = primera ? T.primera
-            : T.intervaloMin + Math.random() * Math.max(0, T.intervaloMax - T.intervaloMin);
+        // Reparte las tentaciones entre el inicio de la tarde y la llegada del lobo (se llama tras fijar tAparicion)
+        programarTentaciones() {
+          const T = CONFIG.tentaciones, n = Math.max(0, T.cantidad | 0);
+          this.tentTiempos = [];
+          this.tentI = 0;
+          if (!T.activas || n === 0) return;
+          for (let i = 0; i < n; i++) {
+            const f = n === 1 ? (T.desde + T.hasta) / 2 : T.desde + (T.hasta - T.desde) * i / (n - 1);
+            const t = f * this.tAparicion + (Math.random() * 2 - 1) * T.variacion;
+            this.tentTiempos.push(Math.min(Math.max(5, t), this.tAparicion - 10));
+          }
+          this.tentTiempos.sort((a, b) => a - b);
         },
 
         mostrarTentacion() {
@@ -1831,15 +1845,17 @@
           clearTimeout(this._tentT);
           this._tentT = setTimeout(() => h.amigos.classList.remove('visible'), CONFIG.tentaciones.duracion * 1000);
 
-          // Pedrito piensa: mensaje principal, revelado un momento después del mensaje del amigo
-          clearTimeout(this._pensT); clearTimeout(this._pensOffT);
-          h.pens.classList.remove('visible');
-          this._pensT = setTimeout(() => {
-            h.pensTexto.textContent = MENSAJES.pensamiento.texto;
-            h.pens.classList.add('visible');
-            this._pensOffT = setTimeout(() => h.pens.classList.remove('visible'),
-              CONFIG.tentaciones.pensamientoDuracion * 1000);
-          }, CONFIG.tentaciones.pensamientoRetraso * 1000);
+          // Pedrito piensa: mensaje principal, SOLO la primera vez que lo invitan a mentir
+          if (!this._pensamientoMostrado) {
+            this._pensamientoMostrado = true;
+            clearTimeout(this._pensT); clearTimeout(this._pensOffT);
+            this._pensT = setTimeout(() => {
+              h.pensTexto.textContent = MENSAJES.pensamiento.texto;
+              h.pens.classList.add('visible');
+              this._pensOffT = setTimeout(() => h.pens.classList.remove('visible'),
+                CONFIG.tentaciones.pensamientoDuracion * 1000);
+            }, CONFIG.tentaciones.pensamientoRetraso * 1000);
+          }
         },
 
         ocultarTentacion() {
@@ -1998,8 +2014,9 @@
           this.t = 0;
           this.loboAparecio = false;
           this._tentUsadas = {};
-          this.programarTentacion(true);
+          this._pensamientoMostrado = false;
           this.tAparicion = L.aparicionMin + Math.random() * Math.max(0, L.aparicionMax - L.aparicionMin);
+          this.programarTentaciones();
         },
 
         aparecerLobo() {
@@ -2035,7 +2052,6 @@
             this.victoria();
           } else {
             this.falsas++;
-            this.programarTentacion(false);     // respiro tras una falsa alarma
             const lista = MENSAJES.falsaAlarma;
             const msg = lista[Math.min(this.falsas, lista.length) - 1];
             this.toast(fmt(msg, { n: this.falsas, max: CONFIG.intentosFalsosMax }), CONFIG.duracionMensaje + 2);
@@ -2115,9 +2131,10 @@
 
           if (!this.loboAparecio && this.t >= this.tAparicion) this.aparecerLobo();
 
-          if (CONFIG.tentaciones.activas && !this.loboAparecio && !this.enCamino) {
-            this.tTent -= dt;
-            if (this.tTent <= 0) { this.mostrarTentacion(); this.programarTentacion(false); }
+          if (CONFIG.tentaciones.activas && !this.loboAparecio && this.tentI < this.tentTiempos.length &&
+              this.t >= this.tentTiempos[this.tentI]) {
+            if (this.enCamino) this.tentTiempos[this.tentI] = this.t + 4;   // espera a que lleguen los aldeanos
+            else { this.tentI++; this.mostrarTentacion(); }
           }
 
           if (this.enCamino) {
@@ -2177,7 +2194,7 @@
       <div id="hud-debug"></div>
     </div>
 
-    <a-scene doble-cara="opacos: false" cursor="rayOrigin: mouse" raycaster="objects: .clickable"
+    <a-scene doble-cara="opacos: true" cursor="rayOrigin: mouse" raycaster="objects: .clickable"
              fog="type: linear; color: #b8dcf0; near: 60; far: 320">
 
       <!-- =================================================================
@@ -2332,9 +2349,9 @@
 
       <!-- ===== TAREAS DE LA GRANJA: pozo, abrevadero y comedero =====
            Cada "caja clicable" es invisible y se resalta al pasar el cursor.
-           Pozo (1.5, -15) · Abrevadero junto a la valla este del corral (-3.2, -11) · Comedero junto a la valla sur (-9, -4.4) -->
+           Pozo (18, -10): a la derecha del granero · Abrevadero junto a la valla este del corral (-3.2, -11) · Comedero junto a la valla sur (-9, -4.4) -->
 
-      <a-entity id="pozo" position="1.5 0 -15">
+      <a-entity id="pozo" position="18 0 -10">
         <a-cylinder radius="0.9" height="0.8" position="0 0.4" color="#8a8a8a"></a-cylinder>
         <a-circle radius="0.68" rotation="-90 0 0" position="0 0.81 0" color="#1d4f7a"></a-circle>
         <a-box position="-0.85 1.1 0" width="0.12" height="2.2" depth="0.12" color="#6b4423"></a-box>
