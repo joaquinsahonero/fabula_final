@@ -31,9 +31,11 @@ Una experiencia que busca ver el peso de las decisiones y las oportunidades que 
 
 ## 4 · Decisiones
 
-- Qué decidí y por qué 
+- Qué decidí y por qué: 
+
 Decidí realizar un montaje que contextualice de manera simple la villa junto con la casa de pedrito junto al granero, el ambiente es un lugar montañoso donde puedan haber animales salvajes que deseen atacar al rebaño y su familia se encargue de protegerlo, al estar ausentes sus padres pedrito depende de los aldeanos, la idea es que el usurio por las mecánicas de la escena tenga la potestad de ser responsable con sus tareas o evadir sus responsabilidades, para que el usuario no tenga mucho tiempo de espera lo ideal es que tenga algo que realizar al no saber si vendrá el lobo dejo esa pequeña incertidumbre al usuario ante ser responsable o evadir.
-- Qué cambió respecto de lo que propuse en la Solemne 2, y por qué.
+- Qué cambió respecto de lo que propuse en la Solemne 2, y por qué:
+
 Principalmente la composición y toda la disposición del ambiente a parte del diseño de las interacciones con el usurio y el nivel de agencia que se le puede otorgar para navegar por la experiencia, ahora se entiende lo que puede hacer el usuario y existe una dirección simple de las tareas e indicaciones para la tarde de pedrito, por otro lado ya se trabajaron las mecánicas y el estado de direcciones que pueda tener el usuario y actualmente necesita de pruebas de usuarios para ajustar el nivel de dificultad o si necesita agregar cosas para clarificar la dirección y a parte las reacciones de los elementos dentro de la escena.
 
 ## 5 · Testing
