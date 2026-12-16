@@ -107,6 +107,11 @@
         intentosFalsosMax: 3,        // falsas alarmas toleradas; tras la última, los aldeanos ya no acuden
         mostrarContadorFalsas: true, // muestra "Falsas alarmas: x/3" en pantalla
         tiempoLlegadaAldeanos: 10,   // s desde que llamas hasta que los aldeanos llegan
+        jugador: {                   // movimiento y colisiones del jugador
+          velocidad: 2.5,            // m/s al caminar (antes ≈3.25). Más bajo = más inmersivo, pero tareas más lentas
+          radio: 0.4,                // m: "grosor" del cuerpo del jugador contra paredes, árboles, vallas…
+          colisiones: true           // false = atravesar todo (solo para pruebas)
+        },
         distanciaNota: 6,            // m máximos para leer la nota
         distanciaPuerta: 8,          // m máximos para llamar desde la puerta
         duracionMensaje: 6,          // s que se muestra cada mensaje flotante
@@ -487,6 +492,116 @@
       });
 
       /* =====================================================================
+       *  COLISIONES DEL JUGADOR (sin motor de físicas)
+       *  Sistema 'colisiones': guarda formas 2D (en el plano XZ) y empuja al jugador fuera.
+       *  Formas: círculo o caja (rotada con la entidad). Se miden en coordenadas locales
+       *  de la entidad dueña, así que si mueves/rotas la entidad el colisionador la sigue.
+       *  Uso en HTML:  solido="shape: box; width: 2; depth: 1"   ·   solido="shape: circle; radius: 0.5"
+       *  Para quitar la colisión de un objeto: borra su atributo `solido`.
+       * ===================================================================== */
+      AFRAME.registerSystem('colisiones', {
+        init() { this.formas = []; },
+        agregarCaja(owner, el, ox, oz, w, d) {
+          this.formas.push({ owner, el, tipo: 'caja', ox, oz, hw: w / 2, hd: d / 2, cache: null });
+        },
+        agregarCirculo(owner, el, ox, oz, r) {
+          this.formas.push({ owner, el, tipo: 'circ', ox, oz, r, cache: null });
+        },
+        quitar(owner) { this.formas = this.formas.filter(f => f.owner !== owner); },
+        invalidar() { this.formas.forEach(f => { f.cache = null; }); },
+
+        mundo(f) {                                   // centro y giro en el mundo (con caché)
+          if (f.cache) return f.cache;
+          const o = f.el.object3D;
+          o.updateWorldMatrix(true, false);
+          const e = o.matrixWorld.elements;
+          const yaw = Math.atan2(-e[2], e[0]);
+          const co = Math.cos(yaw), si = Math.sin(yaw);
+          const wx = e[12] + f.ox * co + f.oz * si;
+          const wz = e[14] - f.ox * si + f.oz * co;
+          f.cache = { x: wx, z: wz, co, si };
+          return f.cache;
+        },
+
+        /* Empuja el punto {x,z} (radio r) fuera de todas las formas. Devuelve true si lo movió. */
+        resolver(pos, r) {
+          let movido = false;
+          for (let pasada = 0; pasada < 2; pasada++) {
+            for (const f of this.formas) {
+              const w = this.mundo(f);
+              if (f.tipo === 'circ') {
+                const dx = pos.x - w.x, dz = pos.z - w.z;
+                const min = f.r + r, d2 = dx * dx + dz * dz;
+                if (d2 < min * min) {
+                  const d = Math.sqrt(d2) || 1e-6;
+                  pos.x = w.x + dx / d * min; pos.z = w.z + dz / d * min; movido = true;
+                }
+              } else {
+                const dx = pos.x - w.x, dz = pos.z - w.z;
+                const lx = dx * w.co - dz * w.si;       // al sistema local de la caja
+                const lz = dx * w.si + dz * w.co;
+                const cx = Math.max(-f.hw, Math.min(f.hw, lx));
+                const cz = Math.max(-f.hd, Math.min(f.hd, lz));
+                let nx = lx - cx, nz = lz - cz;
+                const d2 = nx * nx + nz * nz;
+                let px, pz;
+                if (d2 > 1e-10) {
+                  if (d2 >= r * r) continue;
+                  const d = Math.sqrt(d2);
+                  px = cx + nx / d * r; pz = cz + nz / d * r;
+                } else {                                 // el centro está dentro de la caja: salir por la cara más cercana
+                  const ex = f.hw - Math.abs(lx), ez = f.hd - Math.abs(lz);
+                  if (ex < ez) { px = Math.sign(lx || 1) * (f.hw + r); pz = lz; }
+                  else         { pz = Math.sign(lz || 1) * (f.hd + r); px = lx; }
+                }
+                pos.x = w.x + px * w.co + pz * w.si;     // de vuelta al mundo
+                pos.z = w.z - px * w.si + pz * w.co;
+                movido = true;
+              }
+            }
+          }
+          return movido;
+        }
+      });
+
+      function sysColisiones(el) { return el.sceneEl && el.sceneEl.systems && el.sceneEl.systems.colisiones; }
+
+      /* Convierte cualquier entidad en un obstáculo para el jugador. */
+      AFRAME.registerComponent('solido', {
+        schema: {
+          shape:   { default: 'box', oneOf: ['box', 'circle'] },
+          width:   { default: 1 },
+          depth:   { default: 1 },
+          radius:  { default: 0.5 },
+          offsetX: { default: 0 },
+          offsetZ: { default: 0 }
+        },
+        update() {
+          const sys = sysColisiones(this.el); if (!sys) return;
+          const d = this.data;
+          sys.quitar(this);
+          if (d.shape === 'circle') sys.agregarCirculo(this, this.el, d.offsetX, d.offsetZ, d.radius);
+          else sys.agregarCaja(this, this.el, d.offsetX, d.offsetZ, d.width, d.depth);
+        },
+        remove() { const sys = sysColisiones(this.el); if (sys) sys.quitar(this); }
+      });
+
+      /* Va en el jugador: cada frame lo saca de los obstáculos. `activo` lo controla el juego (apagado en la intro). */
+      AFRAME.registerComponent('colision-jugador', {
+        schema: { radio: { default: 0.4 }, activo: { default: true } },
+        init() { this._p = { x: 0, z: 0 }; },
+        tick() {
+          const d = this.data;
+          if (!d.activo) return;
+          const sys = sysColisiones(this.el); if (!sys || !sys.formas.length) return;
+          const pos = this.el.object3D.position;
+          this._p.x = pos.x; this._p.z = pos.z;
+          if (sys.resolver(this._p, d.radio)) { pos.x = this._p.x; pos.z = this._p.z; }
+        }
+      });
+
+
+      /* =====================================================================
        *  COMPONENTE: doble-cara  (va en <a-scene>)
        *  Pone `side = DoubleSide` en TODOS los materiales de los modelos GLB al cargarlos.
        *  Soluciona las caras que se ven "transparentes" (caras con la normal invertida o
@@ -598,10 +713,24 @@
 
           this.el.setObject3D('granero', group);
           this._disposables = disp;
+
+          // Colisiones del jugador: paredes (con hueco de puerta) y muebles interiores
+          const sys = sysColisiones(this.el);
+          if (sys) {
+            const cj = (w, dp, x, z) => sys.agregarCaja(this, this.el, x, z, w, dp);
+            cj(d.width, t, 0, -hd);                                   // fondo
+            cj(t, d.depth, -hw, 0); cj(t, d.depth, hw, 0);            // laterales
+            cj(seg, t, -(d.doorWidth / 2 + seg / 2), hd);             // frente (2 tramos)
+            cj(seg, t, (d.doorWidth / 2 + seg / 2), hd);
+            cj(d.width - 1.6, 0.5, 0, -hd + 0.4);                     // estante
+            cj(0.75, 1.55, 2.78, -1.15);                              // cajas
+            cj(1.5, 1.0, 2.5, 1.2);                                   // paja
+          }
         },
 
         clear() {
           if (this.el.getObject3D('granero')) this.el.removeObject3D('granero');
+          const sys = sysColisiones(this.el); if (sys) sys.quitar(this);
           (this._disposables || []).forEach(x => x.dispose());
           this._disposables = [];
         },
@@ -774,6 +903,8 @@
           scaleMin:  { default: 0.8 },
           scaleMax:  { default: 1.4 },
           seed:      { default: 7 },
+          colision:  { default: true },   // true = el jugador no atraviesa los troncos
+          radioTronco: { default: 0.8 },  // m (se multiplica por la escala de cada árbol)
           source:    { type: 'selector' }
         },
 
@@ -826,6 +957,7 @@
           const d = this.data;
           const rnd = mulberry32(d.seed);
           const sample = this.makeSampler(rnd);
+          const circulos = [];
 
           // Posiciones sin solapar (rechazo)
           const pts = [];
@@ -848,8 +980,10 @@
               tree.visible = true;
               tree.position.set(p.x, 0, p.z);
               tree.rotation.y = rnd() * Math.PI * 2;
-              tree.scale.setScalar(d.scaleMin + rnd() * (d.scaleMax - d.scaleMin));
+              const sc1 = d.scaleMin + rnd() * (d.scaleMax - d.scaleMin);
+              tree.scale.setScalar(sc1);
               group.add(tree);
+              circulos.push([p.x, p.z, d.radioTronco * sc1]);
             });
           } else {
             // Placeholder instanciado: tronco + 2 conos
@@ -873,6 +1007,7 @@
 
             pts.forEach((p, i) => {
               const s = d.scaleMin + rnd() * (d.scaleMax - d.scaleMin);
+              circulos.push([p.x, p.z, d.radioTronco * s]);
               q.setFromAxisAngle(up, rnd() * Math.PI * 2);
               sc.set(s, s, s);
               col.setScalar(0.8 + rnd() * 0.35);              // variación de tono entre árboles
@@ -896,10 +1031,13 @@
 
           this.el.setObject3D('trees', group);
           this._disposables = disp;
+          const sys = sysColisiones(this.el);
+          if (sys && d.colision) circulos.forEach(c => sys.agregarCirculo(this, this.el, c[0], c[1], c[2]));
         },
 
         clear() {
           if (this.el.getObject3D('trees')) this.el.removeObject3D('trees');
+          const sys = sysColisiones(this.el); if (sys) sys.quitar(this);
           (this._disposables || []).forEach(x => x.dispose());
           this._disposables = [];
         },
@@ -915,7 +1053,8 @@
           radius: { default: 5.5 },
           height: { default: 1 },
           posts:  { default: 32 },
-          color:  { default: '#8b5a2b' }
+          color:  { default: '#8b5a2b' },
+          solido: { default: true }       // true = el jugador no puede entrar al corral
         },
 
         update() {
@@ -943,10 +1082,13 @@
 
           this.el.setObject3D('corral', group);
           this._disposables = [postGeo, railGeo, mat];
+          const sys = sysColisiones(this.el);
+          if (sys && d.solido) sys.agregarCirculo(this, this.el, 0, 0, d.radius + 0.1);
         },
 
         clear() {
           if (this.el.getObject3D('corral')) this.el.removeObject3D('corral');
+          const sys = sysColisiones(this.el); if (sys) sys.quitar(this);
           (this._disposables || []).forEach(x => x.dispose());
           this._disposables = [];
         },
@@ -1518,6 +1660,9 @@
           this.puertaEl = q(d.puerta);
           this.mesaEl = q(d.mesa);
           this.jugadorEl = q(d.jugador);
+          // Velocidad de caminata = aceleración / amortiguación (easing 20 por defecto de wasd-controls)
+          this.jugadorEl.setAttribute('wasd-controls', 'acceleration', CONFIG.jugador.velocidad * 20);
+          this.jugadorEl.setAttribute('colision-jugador', 'radio', CONFIG.jugador.radio);
 
           [['lobo', this.loboEl], ['flock', this.flockEl], ['puerta', this.puertaEl],
            ['mesa', this.mesaEl], ['jugador', this.jugadorEl]].forEach(([n, el]) => {
@@ -1868,6 +2013,7 @@
         setControles(on) {
           this.jugadorEl.setAttribute('look-controls', 'enabled', on);
           this.jugadorEl.setAttribute('wasd-controls', 'enabled', on);
+          this.jugadorEl.setAttribute('colision-jugador', 'activo', on && CONFIG.jugador.colisiones);
         },
 
         // {pos, mira} -> posición + yaw/pitch de la cámara
@@ -2229,7 +2375,7 @@
 
       <!-- Usuario: inicia en el origen (la cruz) -->
       <!-- play-area = límites del área de juego (xMin/xMax/zMin/zMax, en metros) -->
-      <a-entity id="jugador" camera="fov: 60" look-controls wasd-controls
+      <a-entity id="jugador" camera="fov: 60" look-controls wasd-controls="acceleration: 50" colision-jugador
         position="0 1.3 0"
         play-area="xMin: -29; xMax: 29; zMin: -30; zMax: 19"
       >
@@ -2288,7 +2434,8 @@
 
       <!-- ===== MESA CON LA NOTA (delante del granero) =====
            Clic en la nota o en la esfera amarilla = leer la nota (texto en MENSAJES.nota). -->
-      <a-entity id="mesa" position="12.8 0 -8.4" rotation="0 -20 0">
+      <a-entity id="mesa" position="12.8 0 -8.4" rotation="0 -20 0"
+        solido="shape: box; width: 0.95; depth: 0.65">
         <!-- tablero y patas -->
         <a-box position="0 0.75 0" width="0.9" height="0.06" depth="0.6" color="#8b5a2b"></a-box>
         <a-box position="-0.4 0.36 -0.25" width="0.07" height="0.72" depth="0.07" color="#6b4423"></a-box>
@@ -2315,34 +2462,39 @@
           animation="property: position; from: 0 1.15 0; to: 0 1.3 0; dir: alternate; dur: 900; loop: true; easing: easeInOutSine"></a-sphere>
       </a-entity>
 
-      <!-- ===== ZONA VERDE: útiles de la granja ===== -->
-      <a-entity id="zona-utiles" position="8.2 0 -7.4">
+      <!-- ===== ZONA VERDE: útiles de la granja (frente al granero, abren el panel de tareas) =====
+           Coordenadas de MUNDO (el grupo está en el origen). El granero ocupa x 7–15, z -14.5 a -9.5; puerta en x 10.05–11.95.
+             · barril + balde: apoyados contra la pared izquierda, como almacén de agua
+             · saco: junto al marco de la puerta (de donde se saca el grano)
+             · silla: al lado de la mesa de la nota, mirando hacia ella
+           Deja libre el paso hacia la puerta (x 10–12). -->
+      <a-entity id="zona-utiles" position="0 0 0">
 
-        <a-entity class="clickable" data-panel="tareas" gltf-model="#silla"
-          position="-2.1 0 0" rotation="0 35 0"
+        <a-entity class="clickable" data-panel="tareas" gltf-model="#barril"
+          position="7.9 0 -8.7" rotation="0 35 0" solido="shape: circle; radius: 0.5"
+          animation__enter="property: scale; to: 1.2 1.2 1.2; dur: 200; startEvents:mouseenter"
+          animation__leave="property: scale; to: 1 1 1; dur: 200; startEvents: mouseleave"
+        ></a-entity>
+
+        <a-entity class="clickable" data-panel="tareas" gltf-model="#balde"
+          position="8.75 0 -7.9" rotation="0 35 0" solido="shape: circle; radius: 0.3"
           animation__enter="property: scale; to: 1.2 1.2 1.2; dur: 200; startEvents:mouseenter"
           animation__leave="property: scale; to: 1 1 1; dur: 200; startEvents: mouseleave"
           animation__click="property: rotation; from: 0 35 0; to: 0 395 0; dur: 1000; startEvents: click"
         ></a-entity>
 
         <a-entity class="clickable" data-panel="tareas" gltf-model="#saco"
-          position="-0.7 0 0" rotation="0 35 0"
+          position="9.3 0 -8.9" rotation="0 -15 0" solido="shape: circle; radius: 0.45"
           animation__enter="property: scale; to: 1.2 1.2 1.2; dur: 200; startEvents:mouseenter"
           animation__leave="property: scale; to: 1 1 1; dur: 200; startEvents: mouseleave"
-          animation__click="property: rotation; from: 0 35 0; to: 0 395 0; dur: 1000; startEvents: click"
+          animation__click="property: rotation; from: 0 -15 0; to: 0 345 0; dur: 1000; startEvents: click"
         ></a-entity>
 
-        <a-entity class="clickable" data-panel="tareas" gltf-model="#balde"
-          position="0.7 0 0" rotation="0 35 0"
+        <a-entity class="clickable" data-panel="tareas" gltf-model="#silla"
+          position="13.95 0 -8.2" rotation="0 -90 0" solido="shape: circle; radius: 0.35"
           animation__enter="property: scale; to: 1.2 1.2 1.2; dur: 200; startEvents:mouseenter"
           animation__leave="property: scale; to: 1 1 1; dur: 200; startEvents: mouseleave"
-          animation__click="property: rotation; from: 0 35 0; to: 0 395 0; dur: 1000; startEvents: click"
-        ></a-entity>
-
-        <a-entity class="clickable" data-panel="tareas" gltf-model="#barril"
-          position="2.1 0 0" rotation="0 35 0"
-          animation__enter="property: scale; to: 1.2 1.2 1.2; dur: 200; startEvents:mouseenter"
-          animation__leave="property: scale; to: 1 1 1; dur: 200; startEvents: mouseleave"
+          animation__click="property: rotation; from: 0 -90 0; to: 0 270 0; dur: 1000; startEvents: click"
         ></a-entity>
 
       </a-entity>
@@ -2351,7 +2503,7 @@
            Cada "caja clicable" es invisible y se resalta al pasar el cursor.
            Pozo (18, -10): a la derecha del granero · Abrevadero junto a la valla este del corral (-3.2, -11) · Comedero junto a la valla sur (-9, -4.4) -->
 
-      <a-entity id="pozo" position="18 0 -10">
+      <a-entity id="pozo" position="18 0 -10" solido="shape: circle; radius: 1.1">
         <a-cylinder radius="0.9" height="0.8" position="0 0.4" color="#8a8a8a"></a-cylinder>
         <a-circle radius="0.68" rotation="-90 0 0" position="0 0.81 0" color="#1d4f7a"></a-circle>
         <a-box position="-0.85 1.1 0" width="0.12" height="2.2" depth="0.12" color="#6b4423"></a-box>
@@ -2365,7 +2517,8 @@
           animation__leave="property: material.opacity; to: 0; dur: 150; startEvents: mouseleave"></a-box>
       </a-entity>
 
-      <a-entity id="abrevadero" position="-3.2 0 -11" rotation="0 90 0">
+      <a-entity id="abrevadero" position="-3.2 0 -11" rotation="0 90 0"
+        solido="shape: box; width: 2.2; depth: 0.8">
         <a-box position="0 0.03 0" width="2.2" height="0.06" depth="0.8" color="#7a5230"></a-box>
         <a-box position="0 0.2 0.37" width="2.2" height="0.4" depth="0.06" color="#7a5230"></a-box>
         <a-box position="0 0.2 -0.37" width="2.2" height="0.4" depth="0.06" color="#7a5230"></a-box>
@@ -2382,7 +2535,7 @@
           animation__leave="property: material.opacity; to: 0; dur: 150; startEvents: mouseleave"></a-box>
       </a-entity>
 
-      <a-entity id="comedero" position="-9 0 -4.4">
+      <a-entity id="comedero" position="-9 0 -4.4" solido="shape: box; width: 1.8; depth: 0.7">
         <a-box position="0 0.03 0" width="1.8" height="0.06" depth="0.7" color="#8b5a2b"></a-box>
         <a-box position="0 0.17 0.32" width="1.8" height="0.3" depth="0.06" color="#8b5a2b"></a-box>
         <a-box position="0 0.17 -0.32" width="1.8" height="0.3" depth="0.06" color="#8b5a2b"></a-box>
@@ -2415,6 +2568,7 @@
            rotation 180° = la puerta mira hacia -Z (hacia el usuario).
            La puerta clicable es #puerta-casa (caja invisible que se resalta al pasar el cursor). -->
       <a-entity id="casa-grande" position="12 0 12.4" rotation="0 180 0"
+        solido="shape: box; width: 7.6; depth: 6.1"
         building="width: 7.5; depth: 6; height: 4.4; roofHeight: 2.4;
                   wallColor: #e8dcc8; roofColor: #a23b2a; windows: 2; floors: 2; chimney: true">
 
