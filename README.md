@@ -55,7 +55,7 @@ Video del recorrido: https://ugmchile-my.sharepoint.com/:v:/g/personal/francisco
 Para este apartado le pedí a claude que me asistiera con encontrar errores de código al momento de ver problemas dentro de la escena, ajustando el código que generalmente eran problemas de sintaxis que a simple vista no me percaté al momento de escribir el código, además me ayudo a generar un script para revisar los materiales si contienen el metallness y el rough bien ajustado para evitar problemas de visualización de los modelos.
 Para optimizar el trabajo le pedi a claude AI ayuda para la escritura del código y la generación del corral de ovejas a partir de un GLB cargado dentro del repositorio.
 ClaudeAi me ayudó a generar las colisiones y muchos de los elementos para cargar la ambientación mediante código que funcionan como place holders para futuros modelos propios.
-- Qué hice yo y qué cambié de lo que me entregó.
+- Qué hice yo y qué cambié de lo que me entregó:
 Claude me ayudo mucho al entregar el código base y como instrucción extra me dejó señaladas las partes necesarias para ajustar parámetros de las mecánicas para no requerir instrucciones para generar un nuevo código, los elementos se encuentran clasificados y con comentarios para cada elemento y con la posibilidad de entender los cambios, cosa que me permitio realizar ajustes pertinentes para las diferentes pruebas de desempeño.
 
 ## 7· Pendientes post examen (act 16-12-26)
