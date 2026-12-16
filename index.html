@@ -45,12 +45,13 @@
                               font-size: 14px; cursor: pointer; }
       .intro-botones button:hover { background: #a06b35; }
       #intro-saltar { background: transparent; border: 1px solid rgba(255,255,255,.35); color: #ddd; }
-      #hud.en-intro #hud-estado, #hud.en-intro #hud-amigos, #hud.en-intro #hud-hint { display: none; }
+      #hud.en-intro #hud-estado, #hud.en-intro #hud-amigos, #hud.en-intro #hud-hint,
+      #hud.en-intro #hud-pensamiento, #hud.en-intro #hud-tareas { display: none; }
 
       /* ---------- Mensajes de los amigos (tentaciones) ---------- */
-      #hud-amigos { position: absolute; top: 12px; right: 12px; width: min(340px, 80vw); box-sizing: border-box;
-                    background: rgba(255,248,225,.96); color: #2b2118; border-radius: 12px; padding: 10px 14px;
-                    box-shadow: 0 4px 18px rgba(0,0,0,.35); font-size: 15px; line-height: 1.4;
+      #hud-amigos { position: absolute; top: 12px; right: 12px; width: min(430px, 90vw); box-sizing: border-box;
+                    background: rgba(255,248,225,.96); color: #2b2118; border-radius: 12px; padding: 16px 20px;
+                    box-shadow: 0 4px 18px rgba(0,0,0,.35); font-size: 17px; line-height: 1.5;
                     opacity: 0; transform: translateY(-8px); transition: opacity .35s, transform .35s; }
       #hud-amigos.visible { opacity: 1; transform: none; }
       #amigos-titulo { font-size: 12px; font-weight: 700; letter-spacing: .04em; color: #8b5a2b; margin-bottom: 4px; }
@@ -69,6 +70,29 @@
       #ctl-pie { font-size: 14px !important; color: #5a4a3a; margin-bottom: 16px !important; }
       #hud-hint { position: absolute; right: 12px; bottom: 12px; background: rgba(0,0,0,.5); padding: 4px 10px;
                   border-radius: 6px; font-size: 12px; }
+
+      /* ---------- Pensamiento de Pedrito (mensaje principal tras cada tentación) ---------- */
+      #hud-pensamiento { position: absolute; left: 50%; bottom: 120px; transform: translate(-50%, 8px);
+                         width: min(660px, 92vw); box-sizing: border-box; background: rgba(28,40,66,.95);
+                         border: 2px solid #9ec5ff; border-radius: 18px; padding: 16px 26px; text-align: center;
+                         box-shadow: 0 8px 30px rgba(0,0,0,.45); opacity: 0; transition: opacity .4s, transform .4s; }
+      #hud-pensamiento.visible { opacity: 1; transform: translate(-50%, 0); }
+      #pens-quien { font-size: 12px; font-weight: 700; letter-spacing: .06em; color: #9ec5ff; margin-bottom: 8px; }
+      #pens-texto { font-size: 20px; line-height: 1.5; font-style: italic; }
+
+      /* ---------- Tareas de la granja ---------- */
+      #hud-lleva { margin-top: 4px; color: #ffd24a; }
+      #hud-tareas { position: absolute; left: 12px; top: 110px; width: min(340px, 80vw); box-sizing: border-box;
+                    background: rgba(246,239,220,.97); color: #2b2118; border-radius: 12px; padding: 14px 18px;
+                    box-shadow: 0 6px 24px rgba(0,0,0,.4); display: none; pointer-events: auto; }
+      #hud-tareas.visible { display: block; }
+      #hud-tareas h3 { margin: 0 24px 6px 0; font-size: 18px; }
+      #hud-tareas p { margin: 0 0 10px; font-size: 14px; color: #5a4a3a; }
+      #tareas-lista { list-style: none; margin: 0; padding: 0; }
+      #tareas-lista li { margin-bottom: 10px; font-size: 15px; line-height: 1.4; }
+      #tareas-lista li.hecha { color: #4d7a3a; text-decoration: line-through; }
+      #tareas-x { position: absolute; top: 8px; right: 10px; background: transparent; border: 0; font-size: 18px;
+                  cursor: pointer; color: #5a4a3a; }
     </style>
 
     <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
@@ -82,24 +106,32 @@
         mostrarLimites: false,       // true = dibuja en rojo el contorno del área de juego (para ajustarlo)
         intentosFalsosMax: 3,        // falsas alarmas toleradas; tras la última, los aldeanos ya no acuden
         mostrarContadorFalsas: true, // muestra "Falsas alarmas: x/3" en pantalla
-        tiempoLlegadaAldeanos: 6,    // s desde que llamas hasta que los aldeanos llegan
+        tiempoLlegadaAldeanos: 10,   // s desde que llamas hasta que los aldeanos llegan
         distanciaNota: 6,            // m máximos para leer la nota
         distanciaPuerta: 8,          // m máximos para llamar desde la puerta
         duracionMensaje: 6,          // s que se muestra cada mensaje flotante
         retardoFinal: 2.5,           // s entre el desenlace y la tarjeta final
 
+        tareas: {                    // objetivos secundarios de la granja
+          viajesAgua: 3,             // viajes con el cubo para llenar el abrevadero
+          sacos: 2,                  // sacos de grano para llenar el comedero
+          distancia: 4.5             // m máximos para interactuar con pozo, abrevadero, sacos y comedero
+        },
+
         tentaciones: {               // mensajes de los amigos de la villa que invitan a Pedrito a jugar
           activas: true,
           primera: 15,               // s (tras empezar la tarde) hasta el primer mensaje
-          intervaloMin: 22,          // s mínimos entre mensajes
-          intervaloMax: 34,          // s máximos entre mensajes
-          duracion: 9                // s que permanece visible cada mensaje
+          intervaloMin: 18,          // s mínimos entre mensajes (≈ cada 20 s)
+          intervaloMax: 22,          // s máximos entre mensajes
+          duracion: 11,              // s que permanece visible el mensaje del amigo
+          pensamientoRetraso: 2.5,   // s después del mensaje hasta que aparece el pensamiento de Pedrito
+          pensamientoDuracion: 9     // s que permanece visible el pensamiento
         },
 
         lobo: {
           aparicionMin: 120,         // s (tras leer la nota) mínimo para que aparezca el lobo
           aparicionMax: 180,         // s (tras leer la nota) máximo
-          velocidad: 3.0,            // m/s al acercarse al rebaño
+          velocidad: 3.6,            // m/s al acercarse al rebaño
           velocidadHuida: 3.5,       // m/s cuando huye
           pausaComer: 2,             // s que tarda en comerse cada oveja
           baliza: false              // true = columna roja sobre el lobo para verlo de lejos
@@ -116,7 +148,9 @@
           texto:
             'Pedrito:\n\n' +
             'Esta tarde estás a cargo de cuidar el rebaño. No pierdas de vista a las ovejas.\n\n' +
-            'Si aparece el lobo, corre a la casa grande y avisa a los aldeanos: ellos vendrán a ayudarte.',
+            'Si aparece el lobo, corre a la casa grande y avisa a los aldeanos: ellos vendrán a ayudarte.\n\n' +
+            'Mientras tanto hay tareas que ayudan a cuidar del rebaño: llena el abrevadero con agua del pozo (con el cubo te tomará unos 3 viajes) y lleva al comedero los sacos de grano que están dentro del granero, de uno en uno.\n\n' +
+            'Toca los objetos que hay frente al granero para recordar tus tareas.',
           botonInicio: 'Entendido, comenzar la tarde',
           botonCerrar: 'Cerrar'
         },
@@ -125,7 +159,7 @@
 
         // ---- Avisos de interacción ----
         notaMuyLejos:      'Acércate a la mesa para leer la nota.',
-        puertaAntesDeNota: 'Antes de nada, lee la nota que está sobre la mesa, frente a la cabaña.',
+        puertaAntesDeNota: 'Antes de nada, lee la nota que está sobre la mesa, frente al granero.',
         puertaMuyLejos:    'Estás muy lejos de la puerta. Acércate a la casa grande para llamar a los aldeanos.',
 
         // ---- Límite del área de juego ----
@@ -141,24 +175,55 @@
           titulo: '📣 Desde la villa…',
           porIntentos: {
             3: [
-              'Lucas: ¡Pedrito! Estamos jugando a la pelota en la plaza. ¡Ven un ratito!',
-              'Ana: Hoy hay carrera de sacos en la villa. ¡Te estamos esperando!',
-              'Tomás: Desde aquí se ve tu granja… ¡qué aburrido! Baja a jugar con nosotros.',
-              'Lucas: Nos falta uno para armar los equipos. ¿Vienes?'
+              'Lucas: ¡Pedrito! Estamos jugando a la pelota en la plaza. Si gritas que viene un lobo, los aldeanos se ocuparán del rebaño y tú podrás venir.',
+              'Ana: Hoy hay carrera de sacos y tú ahí, aburrido. Inventa que hay un lobo: los mayores vendrán corriendo y te dejarán libre.',
+              'Tomás: Nadie se enterará. Grita “¡lobo!” y, mientras los aldeanos cuidan las ovejas, bajas a jugar con nosotros.',
+              'Lucas: Nos falta uno para armar los equipos. Pídele ayuda a los aldeanos diciendo que hay un lobo… ¡y ven!'
             ],
             2: [
-              'Ana: ¡Pedrito, ven ya! No es lo mismo jugar sin ti.',
-              'Tomás: Se te cansarán los ojos de mirar ovejas. ¡Aquí hay helado!',
-              'Lucas: Los mayores siempre corren cuando alguien grita pidiendo ayuda, ¿te acuerdas?',
-              'Ana: Si alguien te hiciera compañía en la granja, todos nos divertiríamos más…'
+              'Ana: ¿Viste lo rápido que corrieron? Grita “¡lobo!” otra vez y, mientras se ocupan del rebaño, tú vienes a jugar.',
+              'Tomás: Fue solo un susto, nadie salió herido. Otra falsa alarma de lobo y tendrás la tarde libre.',
+              'Lucas: Los aldeanos se quejan, pero siempre acuden. ¡Llámalos y baja con nosotros!',
+              'Ana: Las ovejas están en el corral, no les va a pasar nada. Di que viene un lobo y ven a la plaza.'
             ],
             1: [
-              'Tomás: ¡Es la mejor tarde del año y tú ahí solo! Una última vez, ¿no?',
-              'Lucas: Un grito más y los aldeanos aparecen… y se acaba el aburrimiento.',
-              'Ana: Ya casi no queda nada del juego. ¡Haz algo para que alguien venga!',
-              'Tomás: Los aldeanos se enojan, pero se les pasa. ¡Nosotros te esperamos!'
+              'Tomás: Una última vez, Pedrito. Grita “¡lobo!” y la tarde es nuestra.',
+              'Lucas: Se enojan, pero se les pasa. Vuelve a llamar a los aldeanos y escápate con nosotros.',
+              'Ana: Es la mejor tarde del año y tú ahí solo. ¡Haz que vengan los aldeanos y baja!',
+              'Tomás: ¿Qué importa si se molestan? Las ovejas están seguras. ¡Un grito de “¡lobo!” más y eres libre!'
             ]
           }
+        },
+
+        // ---- Pensamiento de Pedrito: aparece como mensaje principal tras cada tentación ----
+        pensamiento: {
+          quien: 'Pedrito piensa…',
+          texto: 'Quizás pueda decirles a los aldeanos que vengan a ayudarme… es aburrido estar aquí mientras mis amigos juegan.'
+        },
+
+        // ---- Tareas de la granja (objetivos secundarios) ----
+        tareas: {
+          titulo: 'Tareas de la granja',
+          intro: 'Si te sobra tiempo, esto ayuda a cuidar del rebaño:',
+          agua:   'Llenar el abrevadero ({n}/{max}): saca agua del pozo con el cubo y vacíalo en el abrevadero.',
+          comida: 'Llenar el comedero ({n}/{max}): trae los sacos de grano desde el granero, de uno en uno.',
+          antesDeNota:     'Primero lee la nota de la mesa, frente al granero.',
+          muyLejos:        'Acércate más para hacer eso.',
+          sacasAgua:       'Llenas el cubo en el pozo. Llévalo al abrevadero.',
+          yaLlevaAgua:     'Ya llevas el cubo lleno. Llévalo al abrevadero.',
+          manosOcupadas:   'Tienes las manos ocupadas. Deja primero lo que llevas.',
+          sinCubo:         'Necesitas traer agua del pozo con el cubo.',
+          vaciasCubo:      'Vacías el cubo en el abrevadero ({n}/{max}).',
+          abrevaderoLleno: '¡El abrevadero está lleno! Las ovejas podrán beber.',
+          abrevaderoYaLleno: 'El abrevadero ya está lleno.',
+          recogesSaco:     'Cargas un saco de grano. Llévalo al comedero.',
+          soloUnSaco:      'Solo puedes llevar un saco a la vez.',
+          sinSaco:         'Necesitas traer un saco de grano desde el granero.',
+          vaciasSaco:      'Viertes el grano en el comedero ({n}/{max}).',
+          comederoLleno:   '¡El comedero está lleno de grano!',
+          comederoYaLleno: 'El comedero ya está lleno.',
+          completas:       '¡Terminaste las tareas! El rebaño tiene agua y comida.',
+          lleva: { agua: '🪣 Llevas: cubo de agua', saco: '🌾 Llevas: saco de grano' }
         },
 
         // ---- Controles (se muestran al terminar la introducción y con la tecla P) ----
@@ -167,7 +232,7 @@
           filas: [
             ['W A S D / ← ↑ ↓ →', 'Moverte por la granja'],
             ['Mouse (arrastrar)',  'Mirar a tu alrededor'],
-            ['Clic',               'Interactuar: leer la nota, tocar las ovejas o llamar a los aldeanos en la puerta de la casa grande'],
+            ['Clic',               'Interactuar: leer la nota, recoger y llevar objetos, hacer las tareas o llamar a los aldeanos en la puerta de la casa grande'],
             ['P',                  'Ver u ocultar estos controles']
           ],
           pie: 'Puedes volver a ver esta ayuda en cualquier momento pulsando la tecla P.',
@@ -177,7 +242,7 @@
         },
 
         // ---- Fin de la introducción ----
-        finIntro: 'Explora los alrededores. Cerca de la cabaña, sobre una mesa, hay una nota para ti.',
+        finIntro: 'Explora los alrededores. Cerca del granero, sobre una mesa, hay una nota para ti.',
 
         // ---- Aldeanos ----
         aldeanosEnCamino: 'Gritas pidiendo ayuda. Los aldeanos dejan lo que hacen y corren hacia la granja…',
@@ -253,7 +318,7 @@
             camara: { pos: [-4, 1.6, -6], mira: [-10, 0.9, -11] } },
 
           { quien: 'Papá',
-            texto: 'Te dejamos una nota sobre la mesa, frente a la cabaña. Léela con atención. Volveremos al anochecer.',
+            texto: 'Te dejamos una nota sobre la mesa, frente al granero. Léela con atención. Volveremos al anochecer.',
             camara: { pos: [8, 1.7, -4.5], mira: [12.8, 0.8, -8.4] } },
 
           { quien: 'Pedrito',
@@ -413,6 +478,126 @@
 
         clear() {
           if (this.el.getObject3D('building')) this.el.removeObject3D('building');
+          (this._disposables || []).forEach(x => x.dispose());
+          this._disposables = [];
+        },
+
+        remove() { this.clear(); }
+      });
+
+      /* =====================================================================
+       *  COMPONENTE: doble-cara  (va en <a-scene>)
+       *  Pone `side = DoubleSide` en TODOS los materiales de los modelos GLB al cargarlos.
+       *  Soluciona las caras que se ven "transparentes" (caras con la normal invertida o
+       *  superficies de una sola capa que Blender muestra pero three.js oculta por defecto).
+       *  opacos: true además fuerza transparent=false y opacity=1 (por si el material
+       *  se exportó con mezcla alfa). Los clones comparten material, así que también les afecta.
+       * ===================================================================== */
+      AFRAME.registerComponent('doble-cara', {
+        schema: {
+          activo: { default: true },
+          opacos: { default: false }
+        },
+
+        init() {
+          this._onLoad = (e) => { if (e.detail && e.detail.model) this.arreglar(e.detail.model); };
+          this.el.addEventListener('model-loaded', this._onLoad);
+        },
+
+        arreglar(root) {
+          if (!this.data.activo) return;
+          const THREE = AFRAME.THREE;
+          root.traverse((o) => {
+            if (!o.isMesh || !o.material) return;
+            (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => {
+              m.side = THREE.DoubleSide;
+              if (this.data.opacos) { m.transparent = false; m.opacity = 1; m.depthWrite = true; }
+              m.needsUpdate = true;
+            });
+          });
+        },
+
+        remove() { this.el.removeEventListener('model-loaded', this._onLoad); }
+      });
+
+      /* =====================================================================
+       *  COMPONENTE: granero  (edificio HUECO y transitable, placeholder de cajas)
+       *  Origen = centro de la base. Puerta en la cara +Z (hacia el usuario).
+       *  Interior: estante, cajas y paja. Los sacos son entidades aparte (hijas de la entidad).
+       *  Para un modelo real: quita `granero` y pon gltf-model, conservando los sacos.
+       * ===================================================================== */
+      AFRAME.registerComponent('granero', {
+        schema: {
+          width:      { default: 8 },
+          depth:      { default: 5 },
+          height:     { default: 3.2 },
+          roofHeight: { default: 1.8 },
+          overhang:   { default: 0.3 },
+          doorWidth:  { default: 1.9 },
+          doorHeight: { default: 2.5 },
+          wall:       { default: 0.15 },
+          wallColor:  { default: '#a9744f' },
+          roofColor:  { default: '#5b3a29' }
+        },
+
+        update() {
+          this.clear();
+          const THREE = AFRAME.THREE;
+          const d = this.data;
+          const disp = [];
+          const group = new THREE.Group();
+          const mat = (c) => {
+            const m = new THREE.MeshStandardMaterial({ color: c, roughness: 0.9, side: THREE.DoubleSide });
+            disp.push(m); return m;
+          };
+          const box = (w, h, dp, m, x, y, z) => {
+            const g = new THREE.BoxGeometry(w, h, dp);
+            disp.push(g);
+            const me = new THREE.Mesh(g, m);
+            me.position.set(x, y, z);
+            group.add(me);
+            return me;
+          };
+          const wallM = mat(d.wallColor), roofM = mat(d.roofColor), floorM = mat('#6b4f33');
+          const woodM = mat('#8b6a45'), hayM = mat('#d9b25a');
+          const t = d.wall, hw = d.width / 2, hd = d.depth / 2;
+
+          box(d.width, 0.05, d.depth, floorM, 0, 0.025, 0);                     // suelo
+          box(d.width, d.height, t, wallM, 0, d.height / 2, -hd);               // pared del fondo
+          box(t, d.height, d.depth, wallM, -hw, d.height / 2, 0);               // paredes laterales
+          box(t, d.height, d.depth, wallM, hw, d.height / 2, 0);
+          const seg = (d.width - d.doorWidth) / 2;                              // frente con hueco de puerta
+          box(seg, d.height, t, wallM, -(d.doorWidth / 2 + seg / 2), d.height / 2, hd);
+          box(seg, d.height, t, wallM, (d.doorWidth / 2 + seg / 2), d.height / 2, hd);
+          box(d.doorWidth, d.height - d.doorHeight, t, wallM, 0,
+              d.doorHeight + (d.height - d.doorHeight) / 2, hd);                // dintel
+
+          // Techo a dos aguas
+          const rw = hw + d.overhang, rd = d.depth + 2 * d.overhang;
+          const shape = new THREE.Shape();
+          shape.moveTo(-rw, 0); shape.lineTo(rw, 0); shape.lineTo(0, d.roofHeight); shape.closePath();
+          const roofGeo = new THREE.ExtrudeGeometry(shape, { depth: rd, bevelEnabled: false });
+          roofGeo.translate(0, 0, -rd / 2);
+          disp.push(roofGeo);
+          const roof = new THREE.Mesh(roofGeo, roofM);
+          roof.position.y = d.height;
+          group.add(roof);
+
+          // Interior: estante al fondo, cajas y paja (la zona de los sacos queda libre)
+          box(d.width - 1.6, 0.08, 0.5, woodM, 0, 1.2, -hd + 0.4);
+          box(0.1, 1.2, 0.5, woodM, -(hw - 0.8), 0.6, -hd + 0.4);
+          box(0.1, 1.2, 0.5, woodM, (hw - 0.8), 0.6, -hd + 0.4);
+          box(0.7, 0.7, 0.7, woodM, 2.7, 0.35, -1.6);
+          box(0.6, 0.5, 0.6, woodM, 2.65, 0.95, -1.6);
+          box(0.7, 0.7, 0.7, woodM, 2.9, 0.35, -0.7);
+          box(1.5, 0.5, 1.0, hayM, 2.5, 0.25, 1.2);
+
+          this.el.setObject3D('granero', group);
+          this._disposables = disp;
+        },
+
+        clear() {
+          if (this.el.getObject3D('granero')) this.el.removeObject3D('granero');
           (this._disposables || []).forEach(x => x.dispose());
           this._disposables = [];
         },
@@ -1352,7 +1537,11 @@
             introSig: $('intro-sig'), introSaltar: $('intro-saltar'),
             amigos: $('hud-amigos'), amigosTitulo: $('amigos-titulo'), amigosTexto: $('amigos-texto'),
             ctl: $('hud-controles'), ctlTitulo: $('ctl-titulo'), ctlLista: $('ctl-lista'),
-            ctlPie: $('ctl-pie'), ctlBoton: $('ctl-boton'), pista: $('hud-hint')
+            ctlPie: $('ctl-pie'), ctlBoton: $('ctl-boton'), pista: $('hud-hint'),
+            pens: $('hud-pensamiento'), pensQuien: $('pens-quien'), pensTexto: $('pens-texto'),
+            lleva: $('hud-lleva'), tareas: $('hud-tareas'), tareasX: $('tareas-x'),
+            tareasTitulo: $('tareas-titulo'), tareasIntro: $('tareas-intro'),
+            tAgua: $('tarea-agua'), tComida: $('tarea-comida')
           };
           this.hud.filaFalsas.style.display = CONFIG.mostrarContadorFalsas ? '' : 'none';
           this.hud.debug.style.display = CONFIG.debug ? '' : 'none';
@@ -1400,6 +1589,7 @@
           this.hud.ctlPie.textContent = C.pie;
           this.hud.pista.textContent = C.pista;
           this.hud.amigosTitulo.textContent = MENSAJES.tentaciones.titulo;
+          this.hud.pensQuien.textContent = MENSAJES.pensamiento.quien;
           C.filas.forEach(([tecla, texto]) => {
             const li = document.createElement('li');
             const k = document.createElement('kbd'); k.textContent = tecla;
@@ -1419,6 +1609,7 @@
             this.mostrarControles(false);
           });
 
+          this.iniciarTareas();
           if (INTRO.activa) this.iniciarIntro();
           else this.mostrarControles(true);      // sin introducción: los controles igualmente se muestran
         },
@@ -1497,6 +1688,123 @@
           }
         },
 
+        /* ---------- tareas de la granja (objetivos secundarios) ---------- */
+        iniciarTareas() {
+          const h = this.hud, M = MENSAJES.tareas;
+          this.lleva = null;            // null | 'agua' | 'saco'
+          this.agua = 0;
+          this.comida = 0;
+          this._sacoLlevado = null;
+          this._tareasHechas = false;
+          h.tareasTitulo.textContent = M.titulo;
+          h.tareasIntro.textContent = M.intro;
+          h.tareasX.onclick = () => { h.tareasX.blur(); this.cerrarTareas(); };
+
+          const q = (s) => document.querySelector(s);
+          this.aguaNivelEl = q('#agua-nivel');
+          this.granoNivelEl = q('#grano-nivel');
+          this.llevaCuboEl = q('#lleva-cubo');
+          this.llevaSacoEl = q('#lleva-saco');
+
+          // Objetos con los que se hace una tarea: data-tarea="pozo | abrevadero | saco | comedero"
+          document.querySelectorAll('[data-tarea]').forEach(el =>
+            el.addEventListener('click', () => this.clicTarea(el.dataset.tarea, el)));
+          // Objetos frente al granero: al hacer clic muestran las tareas
+          document.querySelectorAll('[data-panel="tareas"]').forEach(el =>
+            el.addEventListener('click', () => this.abrirTareas()));
+          this.actualizarTareas();
+        },
+
+        tareasActivas() {
+          return this.listo && this.estado !== 'intro' && this.estado !== 'final' && !this.modalAbierto;
+        },
+
+        abrirTareas() {
+          if (!this.tareasActivas()) return;
+          if (this.estado === 'inicio') { this.toast(MENSAJES.tareas.antesDeNota); return; }
+          this.hud.tareas.classList.add('visible');
+          this.actualizarTareas();
+        },
+
+        cerrarTareas() { if (this.hud) this.hud.tareas.classList.remove('visible'); },
+
+        clicTarea(tipo, el) {
+          if (!this.tareasActivas()) return;
+          const M = MENSAJES.tareas, T = CONFIG.tareas;
+          if (this.estado === 'inicio') { this.toast(M.antesDeNota); return; }
+          if (el._recogido) return;
+          if (this.distanciaA(el) > T.distancia) { this.toast(M.muyLejos); return; }
+
+          if (tipo === 'pozo') {
+            if (this.lleva === 'agua') this.toast(M.yaLlevaAgua);
+            else if (this.lleva) this.toast(M.manosOcupadas);
+            else if (this.agua >= T.viajesAgua) this.toast(M.abrevaderoYaLleno);
+            else { this.lleva = 'agua'; this.toast(M.sacasAgua); }
+          } else if (tipo === 'abrevadero') {
+            if (this.lleva === 'agua') {
+              this.agua++; this.lleva = null;
+              this.toast(fmt(this.agua >= T.viajesAgua ? M.abrevaderoLleno : M.vaciasCubo, { n: this.agua, max: T.viajesAgua }));
+            } else if (this.agua >= T.viajesAgua) this.toast(M.abrevaderoYaLleno);
+            else if (this.lleva) this.toast(M.manosOcupadas);
+            else this.toast(M.sinCubo);
+          } else if (tipo === 'saco') {
+            if (this.lleva === 'saco') this.toast(M.soloUnSaco);
+            else if (this.lleva) this.toast(M.manosOcupadas);
+            else {
+              el.object3D.visible = false; el._recogido = true;
+              this._sacoLlevado = el; this.lleva = 'saco';
+              this.toast(M.recogesSaco);
+            }
+          } else if (tipo === 'comedero') {
+            if (this.lleva === 'saco') {
+              this.comida++; this.lleva = null; this._sacoLlevado = null;
+              this.toast(fmt(this.comida >= T.sacos ? M.comederoLleno : M.vaciasSaco, { n: this.comida, max: T.sacos }));
+            } else if (this.comida >= T.sacos) this.toast(M.comederoYaLleno);
+            else if (this.lleva) this.toast(M.manosOcupadas);
+            else this.toast(M.sinSaco);
+          }
+          this.actualizarTareas();
+
+          if (!this._tareasHechas && this.agua >= T.viajesAgua && this.comida >= T.sacos) {
+            this._tareasHechas = true;
+            setTimeout(() => { if (this.estado === 'jugando') this.toast(M.completas, 7); }, 2500);
+          }
+        },
+
+        actualizarTareas() {
+          if (!this.hud) return;
+          const h = this.hud, M = MENSAJES.tareas, T = CONFIG.tareas;
+          const fila = (el, ok, icono, txt) => {
+            el.textContent = (ok ? '☑ ' : '☐ ') + icono + ' ' + txt;
+            el.classList.toggle('hecha', ok);
+          };
+          fila(h.tAgua, this.agua >= T.viajesAgua, '💧', fmt(M.agua, { n: this.agua, max: T.viajesAgua }));
+          fila(h.tComida, this.comida >= T.sacos, '🌾', fmt(M.comida, { n: this.comida, max: T.sacos }));
+
+          h.lleva.textContent = this.lleva ? M.lleva[this.lleva] : '';
+          h.lleva.style.display = this.lleva ? '' : 'none';
+
+          if (this.aguaNivelEl) {                       // nivel del agua en el abrevadero
+            this.aguaNivelEl.object3D.visible = this.agua > 0;
+            this.aguaNivelEl.object3D.scale.y = Math.max(0.001, this.agua / T.viajesAgua);
+          }
+          if (this.granoNivelEl) {                      // nivel del grano en el comedero
+            this.granoNivelEl.object3D.visible = this.comida > 0;
+            this.granoNivelEl.object3D.scale.y = Math.max(0.001, this.comida / T.sacos);
+          }
+          if (this.llevaCuboEl) this.llevaCuboEl.object3D.visible = this.lleva === 'agua';
+          if (this.llevaSacoEl) this.llevaSacoEl.object3D.visible = this.lleva === 'saco';
+        },
+
+        resetTareas() {
+          this.lleva = null; this.agua = 0; this.comida = 0;
+          this._sacoLlevado = null; this._tareasHechas = false;
+          document.querySelectorAll('[data-tarea="saco"]').forEach(el => {
+            el._recogido = false; el.object3D.visible = true;
+          });
+          this.actualizarTareas();
+        },
+
         /* ---------- tentaciones (mensajes de los amigos) ---------- */
         programarTentacion(primera) {
           const T = CONFIG.tentaciones;
@@ -1522,11 +1830,22 @@
           h.amigos.classList.add('visible');
           clearTimeout(this._tentT);
           this._tentT = setTimeout(() => h.amigos.classList.remove('visible'), CONFIG.tentaciones.duracion * 1000);
+
+          // Pedrito piensa: mensaje principal, revelado un momento después del mensaje del amigo
+          clearTimeout(this._pensT); clearTimeout(this._pensOffT);
+          h.pens.classList.remove('visible');
+          this._pensT = setTimeout(() => {
+            h.pensTexto.textContent = MENSAJES.pensamiento.texto;
+            h.pens.classList.add('visible');
+            this._pensOffT = setTimeout(() => h.pens.classList.remove('visible'),
+              CONFIG.tentaciones.pensamientoDuracion * 1000);
+          }, CONFIG.tentaciones.pensamientoRetraso * 1000);
         },
 
         ocultarTentacion() {
-          clearTimeout(this._tentT);
+          clearTimeout(this._tentT); clearTimeout(this._pensT); clearTimeout(this._pensOffT);
           if (this.hud && this.hud.amigos) this.hud.amigos.classList.remove('visible');
+          if (this.hud && this.hud.pens) this.hud.pens.classList.remove('visible');
         },
 
         /* ---------- introducción narrativa ---------- */
@@ -1727,6 +2046,7 @@
         victoria() {
           this.estado = 'final';
           this.ocultarTentacion();
+          this.cerrarTareas();
           this.loboEl.components.lobo.huir();
           this.flockEl.components.flock.setPanic(false);
 
@@ -1749,6 +2069,7 @@
           if (this.estado === 'final') return;
           this.estado = 'final';
           this.ocultarTentacion();
+          this.cerrarTareas();
           this.flockEl.components.flock.setPanic(false);
 
           let clave;
@@ -1776,6 +2097,7 @@
 
           this.falsas = 0;
           this.enCamino = false;
+          this.resetTareas();
           this.estado = 'jugando';       // al reiniciar no hace falta releer la nota
           this.programarLobo();
           this.actualizarHud();
@@ -1813,8 +2135,16 @@
       <div id="hud-estado">
         <div>🐑 Ovejas: <b id="hud-ovejas">…</b></div>
         <div id="hud-fila-falsas">⚠️ Falsas alarmas: <b id="hud-falsas">0/3</b></div>
+        <div id="hud-lleva" style="display:none"></div>
       </div>
       <div id="hud-amigos"><div id="amigos-titulo"></div><div id="amigos-texto"></div></div>
+      <div id="hud-pensamiento"><div id="pens-quien"></div><div id="pens-texto"></div></div>
+      <div id="hud-tareas">
+        <button id="tareas-x" type="button" aria-label="Cerrar">✕</button>
+        <h3 id="tareas-titulo"></h3>
+        <p id="tareas-intro"></p>
+        <ul id="tareas-lista"><li id="tarea-agua"></li><li id="tarea-comida"></li></ul>
+      </div>
       <div id="hud-hint"></div>
       <div id="hud-toast"></div>
       <div id="hud-controles">
@@ -1847,7 +2177,7 @@
       <div id="hud-debug"></div>
     </div>
 
-    <a-scene cursor="rayOrigin: mouse" raycaster="objects: .clickable"
+    <a-scene doble-cara="opacos: false" cursor="rayOrigin: mouse" raycaster="objects: .clickable"
              fog="type: linear; color: #b8dcf0; near: 60; far: 320">
 
       <!-- =================================================================
@@ -1870,7 +2200,7 @@
              · Escala aplicada: 0.06 m por píxel (el boceto abarca ~40 m)
 
              rojo     rebaño      centro (-10, -11)   radio 5.5
-             azul     cabaña      centro ( 11, -12)   8 x 5 m   (mesa con nota delante)
+             azul     granero     centro ( 11, -12)   8 x 5 m   (mesa con nota delante)
              verde    útiles      centro (8.2, -7.4)  zona de 6 x 3 m
              celeste  árboles     oeste (entre corral y villa) + detrás de la cabaña
              morado   casa grande centro ( 12, 12.4)  7.5 x 6 m
@@ -1885,7 +2215,13 @@
       <a-entity id="jugador" camera="fov: 60" look-controls wasd-controls
         position="0 1.3 0"
         play-area="xMin: -29; xMax: 29; zMin: -30; zMax: 19"
-      ></a-entity>
+      >
+        <!-- Lo que Pedrito lleva en las manos (hijos de la cámara). Ajusta position/scale a tus modelos. -->
+        <a-entity id="lleva-cubo" gltf-model="#balde" visible="false"
+          position="0.35 -0.6 -0.9" rotation="0 -20 0" scale="0.7 0.7 0.7"></a-entity>
+        <a-entity id="lleva-saco" gltf-model="#saco" visible="false"
+          position="0.3 -0.65 -0.95" rotation="0 -20 0" scale="0.7 0.7 0.7"></a-entity>
+      </a-entity>
 
       <!-- Sonido ambiente -->
       <a-entity id="ambiente"
@@ -1914,12 +2250,26 @@
       <!-- Sonido que se reposiciona en la oveja clicada -->
       <a-entity id="snd-oveja" sound="src: #sound-oveja; positional: true"></a-entity>
 
-      <!-- ===== ZONA AZUL: cabaña (placeholder de cubos) ===== -->
-      <a-entity id="cabana" position="11 0 -12"
-        building="width: 8; depth: 5; height: 2.6; roofHeight: 1.6;
-                  wallColor: #a9744f; roofColor: #5b3a29; windows: 2; floors: 1; chimney: true"></a-entity>
+      <!-- ===== ZONA AZUL: GRANERO (hueco y transitable; placeholder de cajas) =====
+           Puerta hacia +Z (hacia el usuario). Dentro: luz cálida y 2 sacos de grano (instancias del modelo #saco).
+           Posición de los sacos = coordenadas locales del granero. -->
+      <a-entity id="granero" position="11 0 -12"
+        granero="width: 8; depth: 5; height: 3.2; roofHeight: 1.8">
 
-      <!-- ===== MESA CON LA NOTA (delante de la cabaña) =====
+        <a-entity light="type: point; color: #ffd9a0; intensity: 0.9; distance: 9" position="0 2.4 0"></a-entity>
+
+        <a-entity id="saco-1" class="clickable" data-tarea="saco" gltf-model="#saco"
+          position="-2.6 0 -1.6" rotation="0 20 0"
+          animation__enter="property: scale; to: 1.15 1.15 1.15; dur: 200; startEvents: mouseenter"
+          animation__leave="property: scale; to: 1 1 1; dur: 200; startEvents: mouseleave"></a-entity>
+
+        <a-entity id="saco-2" class="clickable" data-tarea="saco" gltf-model="#saco"
+          position="-1.5 0 -1.9" rotation="0 -35 0"
+          animation__enter="property: scale; to: 1.15 1.15 1.15; dur: 200; startEvents: mouseenter"
+          animation__leave="property: scale; to: 1 1 1; dur: 200; startEvents: mouseleave"></a-entity>
+      </a-entity>
+
+      <!-- ===== MESA CON LA NOTA (delante del granero) =====
            Clic en la nota o en la esfera amarilla = leer la nota (texto en MENSAJES.nota). -->
       <a-entity id="mesa" position="12.8 0 -8.4" rotation="0 -20 0">
         <!-- tablero y patas -->
@@ -1951,33 +2301,84 @@
       <!-- ===== ZONA VERDE: útiles de la granja ===== -->
       <a-entity id="zona-utiles" position="8.2 0 -7.4">
 
-        <a-entity class="clickable" gltf-model="#silla"
+        <a-entity class="clickable" data-panel="tareas" gltf-model="#silla"
           position="-2.1 0 0" rotation="0 35 0"
           animation__enter="property: scale; to: 1.2 1.2 1.2; dur: 200; startEvents:mouseenter"
           animation__leave="property: scale; to: 1 1 1; dur: 200; startEvents: mouseleave"
           animation__click="property: rotation; from: 0 35 0; to: 0 395 0; dur: 1000; startEvents: click"
         ></a-entity>
 
-        <a-entity class="clickable" gltf-model="#saco"
+        <a-entity class="clickable" data-panel="tareas" gltf-model="#saco"
           position="-0.7 0 0" rotation="0 35 0"
           animation__enter="property: scale; to: 1.2 1.2 1.2; dur: 200; startEvents:mouseenter"
           animation__leave="property: scale; to: 1 1 1; dur: 200; startEvents: mouseleave"
           animation__click="property: rotation; from: 0 35 0; to: 0 395 0; dur: 1000; startEvents: click"
         ></a-entity>
 
-        <a-entity class="clickable" gltf-model="#balde"
+        <a-entity class="clickable" data-panel="tareas" gltf-model="#balde"
           position="0.7 0 0" rotation="0 35 0"
           animation__enter="property: scale; to: 1.2 1.2 1.2; dur: 200; startEvents:mouseenter"
           animation__leave="property: scale; to: 1 1 1; dur: 200; startEvents: mouseleave"
           animation__click="property: rotation; from: 0 35 0; to: 0 395 0; dur: 1000; startEvents: click"
         ></a-entity>
 
-        <a-entity class="clickable" gltf-model="#barril"
+        <a-entity class="clickable" data-panel="tareas" gltf-model="#barril"
           position="2.1 0 0" rotation="0 35 0"
           animation__enter="property: scale; to: 1.2 1.2 1.2; dur: 200; startEvents:mouseenter"
           animation__leave="property: scale; to: 1 1 1; dur: 200; startEvents: mouseleave"
         ></a-entity>
 
+      </a-entity>
+
+      <!-- ===== TAREAS DE LA GRANJA: pozo, abrevadero y comedero =====
+           Cada "caja clicable" es invisible y se resalta al pasar el cursor.
+           Pozo (1.5, -15) · Abrevadero junto a la valla este del corral (-3.2, -11) · Comedero junto a la valla sur (-9, -4.4) -->
+
+      <a-entity id="pozo" position="1.5 0 -15">
+        <a-cylinder radius="0.9" height="0.8" position="0 0.4" color="#8a8a8a"></a-cylinder>
+        <a-circle radius="0.68" rotation="-90 0 0" position="0 0.81 0" color="#1d4f7a"></a-circle>
+        <a-box position="-0.85 1.1 0" width="0.12" height="2.2" depth="0.12" color="#6b4423"></a-box>
+        <a-box position="0.85 1.1 0" width="0.12" height="2.2" depth="0.12" color="#6b4423"></a-box>
+        <a-box position="0 2.25 0" width="2.2" height="0.12" depth="0.14" color="#6b4423"></a-box>
+        <a-box position="0 2.45 0" width="2.4" height="0.12" depth="1.5" rotation="0 0 0" color="#5b3a29"></a-box>
+        <a-cylinder radius="0.03" height="1.6" rotation="0 0 90" position="0 1.85 0" color="#4a2f1d"></a-cylinder>
+        <a-box class="clickable" data-tarea="pozo" position="0 1.1 0" width="2.3" height="2.3" depth="2.3"
+          material="color: #ffd24a; transparent: true; opacity: 0"
+          animation__enter="property: material.opacity; to: 0.3; dur: 150; startEvents: mouseenter"
+          animation__leave="property: material.opacity; to: 0; dur: 150; startEvents: mouseleave"></a-box>
+      </a-entity>
+
+      <a-entity id="abrevadero" position="-3.2 0 -11" rotation="0 90 0">
+        <a-box position="0 0.03 0" width="2.2" height="0.06" depth="0.8" color="#7a5230"></a-box>
+        <a-box position="0 0.2 0.37" width="2.2" height="0.4" depth="0.06" color="#7a5230"></a-box>
+        <a-box position="0 0.2 -0.37" width="2.2" height="0.4" depth="0.06" color="#7a5230"></a-box>
+        <a-box position="1.07 0.2 0" width="0.06" height="0.4" depth="0.8" color="#7a5230"></a-box>
+        <a-box position="-1.07 0.2 0" width="0.06" height="0.4" depth="0.8" color="#7a5230"></a-box>
+        <!-- nivel del agua: el juego cambia su escala en Y (0 → 3 viajes = lleno) -->
+        <a-entity id="agua-nivel" position="0 0.06 0" visible="false">
+          <a-box position="0 0.15 0" width="2.0" height="0.3" depth="0.68"
+            material="color: #3b9ae1; transparent: true; opacity: 0.85"></a-box>
+        </a-entity>
+        <a-box class="clickable" data-tarea="abrevadero" position="0 0.3 0" width="2.5" height="0.8" depth="1.1"
+          material="color: #ffd24a; transparent: true; opacity: 0"
+          animation__enter="property: material.opacity; to: 0.3; dur: 150; startEvents: mouseenter"
+          animation__leave="property: material.opacity; to: 0; dur: 150; startEvents: mouseleave"></a-box>
+      </a-entity>
+
+      <a-entity id="comedero" position="-9 0 -4.4">
+        <a-box position="0 0.03 0" width="1.8" height="0.06" depth="0.7" color="#8b5a2b"></a-box>
+        <a-box position="0 0.17 0.32" width="1.8" height="0.3" depth="0.06" color="#8b5a2b"></a-box>
+        <a-box position="0 0.17 -0.32" width="1.8" height="0.3" depth="0.06" color="#8b5a2b"></a-box>
+        <a-box position="0.87 0.17 0" width="0.06" height="0.3" depth="0.7" color="#8b5a2b"></a-box>
+        <a-box position="-0.87 0.17 0" width="0.06" height="0.3" depth="0.7" color="#8b5a2b"></a-box>
+        <!-- nivel del grano: el juego cambia su escala en Y (0 → 2 sacos = lleno) -->
+        <a-entity id="grano-nivel" position="0 0.06 0" visible="false">
+          <a-box position="0 0.12 0" width="1.65" height="0.24" depth="0.55" color="#d9b25a"></a-box>
+        </a-entity>
+        <a-box class="clickable" data-tarea="comedero" position="0 0.25 0" width="2.0" height="0.7" depth="1.0"
+          material="color: #ffd24a; transparent: true; opacity: 0"
+          animation__enter="property: material.opacity; to: 0.3; dur: 150; startEvents: mouseenter"
+          animation__leave="property: material.opacity; to: 0; dur: 150; startEvents: mouseleave"></a-box>
       </a-entity>
 
       <!-- ===== ZONA CELESTE: árboles =====
