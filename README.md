@@ -38,7 +38,7 @@ Principalmente la composición y toda la disposición del ambiente a parte del d
 
 ## 5 · Testing
 
-Video del recorrido: https://ugmchile-my.sharepoint.com/:v:/g/personal/francisco_sahonero_estudiante_ugm_cl/IQAGlvAYjl9jRYGyqF0TweykAd1hooBEWWewv3aKj-ww_s4?nav=eyJyZWZlcnJhbEluZm8iOnsicmVmZXJyYWxBcHAiOiJPbmVEcml2ZUZvckJ1c2luZXNzIiwicmVmZXJyYWxBcHBQbGF0Zm9ybSI6IldlYiIsInJlZmVycmFsTW9kZSI6InZpZXciLCJyZWZlcnJhbFZpZXciOiJNeUZpbGVzTGlua0NvcHkifX0&e=Gk1baR
+Video del recorrido: https://ugmchile-my.sharepoint.com/:v:/g/personal/francisco_sahonero_estudiante_ugm_cl/IQDdOnphq8dJRKf3NJ3dt9v_AbOyhJZ2_CmSRPl_KVu8DtI?nav=eyJyZWZlcnJhbEluZm8iOnsicmVmZXJyYWxBcHAiOiJPbmVEcml2ZUZvckJ1c2luZXNzIiwicmVmZXJyYWxBcHBQbGF0Zm9ybSI6IldlYiIsInJlZmVycmFsTW9kZSI6InZpZXciLCJyZWZlcnJhbFZpZXciOiJNeUZpbGVzTGlua0NvcHkifX0&e=UUQgkm
 
 | Prueba | Resultado | Ajuste que hice |
 |---|---|---|
